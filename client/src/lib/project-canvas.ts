@@ -22,6 +22,8 @@ export type CanvasNode = {
     h: number;
     /** Claims only: how many shown findings support, challenge and qualify it. */
     tally: Record<Relation['relation'], number> | null;
+    /** Papers only: how many shown findings are drawn from a passage of it. */
+    captured: number | null;
 };
 
 export type CanvasEdgeKind = 'asks' | Relation['relation'] | 'source' | 'drafts';
@@ -103,7 +105,7 @@ export function projectCanvas(doc: Investigation, papers: readonly CanvasPaper[]
     const make = (kind: CanvasKind, ref: string, text: string, fallback: string, name: string): CanvasNode => {
         const words = text.trim().replace(/\s+/g, ' ') || fallback;
         const node: CanvasNode = {
-            key: canvasKey(kind, ref), ref, kind, name, column: COLUMN[kind], x: lefts[COLUMN[kind]], y: 0, ...SIZE[kind], tally: null,
+            key: canvasKey(kind, ref), ref, kind, name, column: COLUMN[kind], x: lefts[COLUMN[kind]], y: 0, ...SIZE[kind], tally: null, captured: null,
             label: words.length > LABEL_LIMIT ? `${words.slice(0, LABEL_LIMIT - 1).trimEnd()}…` : words,
         };
         nodes.push(node);
@@ -164,6 +166,7 @@ export function projectCanvas(doc: Investigation, papers: readonly CanvasPaper[]
         sources.push({ finding: from, paper });
         findingsOf.set(paper, [...(findingsOf.get(paper) || []), from]);
     }
+    for (const paper of paperNodes) paper.captured = findingsOf.get(paper)?.length ?? 0;
     settle(paperNodes, paper => findingsOf.get(paper) || []);
 
     const edges: CanvasEdge[] = [];

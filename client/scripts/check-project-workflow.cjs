@@ -55,6 +55,19 @@ const base = process.env.OPENPAPER_BROWSER_BASE || 'http://127.0.0.1:3011';
             assert.equal(await page.locator('[data-brief-panel]').count(),0,'first visit leaves the brief panel closed');
             assert.equal(await page.locator('iframe').count(),0,'closed brief does not initialize a hidden reader');
             assert.match(await main.innerText(),/Do reciprocal incentives amplify/);
+            // Reading comes before the tasks. This mock serves no investigation, so nothing is counted: the papers are listed and no number is guessed.
+            {
+                const reading=main.locator('section[aria-labelledby="reading-first-heading"]');
+                await reading.getByRole('heading',{name:'Start with the papers',exact:true}).waitFor();
+                const top=async locator=>(await locator.boundingBox()).y;
+                assert.ok(await top(reading)<await top(main.locator('#research-session')),'reading sits above the tasks');
+                assert.equal(await reading.locator('[data-papers-to-read="all"]').getByRole('button').count(),papers.length);
+                assert.equal(await main.locator('[data-grounding]').count(),0,'no count without the investigation');
+                assert.equal(await main.locator('[data-task-grounding]').count(),0);
+                await reading.getByRole('button',{name:'Read Incentive study',exact:true}).click();
+                await page.getByRole('button',{name:'Close reader',exact:true}).click();
+                assert.equal(writes.length,0,'opening a paper to read writes nothing and calls no model');
+            }
             const resume=main.getByRole('link',{name:'Latest evidence comparison'});
             assert.equal(await resume.getAttribute('href'),'/projects/research-demo/conversations/recent');
             assert.equal(await main.locator('section[aria-labelledby="continue-heading"]').getByRole('link').first().innerText(),'Latest evidence comparison');
@@ -66,7 +79,7 @@ const base = process.env.OPENPAPER_BROWSER_BASE || 'http://127.0.0.1:3011';
             assert.match(await main.locator('#research-session details').innerText(),/Missing evidence is not counterevidence/);
             assert.equal(writes.length,0,'choosing a task never writes or invokes a model');
             await main.getByRole('button',{name:'Add context',exact:true}).click();
-            await main.getByRole('button',{name:'Source dependence study',exact:false}).click();
+            await main.locator('#research-session').getByRole('button',{name:'Source dependence study',exact:false}).click();
             failStart=true;
             await main.getByRole('button',{name:'Start synthesis',exact:true}).click();
             await main.getByRole('alert').waitFor();

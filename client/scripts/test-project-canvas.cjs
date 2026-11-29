@@ -88,6 +88,9 @@ for (const linked of ['f1', 'f2', 'f5']) for (const loose of ['f3', 'f6']) asser
 assert.ok(node(layout, 'finding', 'f3').y < node(layout, 'finding', 'f6').y, 'unlinked findings keep document order');
 // A paper sits by its findings; one nothing was drawn from comes last.
 assert.ok(node(layout, 'paper', 'p1').y < node(layout, 'paper', 'p2').y && node(layout, 'paper', 'p2').y < node(layout, 'paper', 'p3').y);
+// A paper knows how many shown findings come from a passage of it: archived and redacted ones do not count.
+assert.deepEqual(of(layout, 'paper').map(item => item.captured), [1, 1, 0]);
+assert.ok(layout.nodes.filter(item => item.kind !== 'paper').every(item => item.captured === null), 'only papers carry the count');
 
 // Edges only join drawn nodes.
 const keys = new Set(layout.nodes.map(item => item.key));

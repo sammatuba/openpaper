@@ -152,6 +152,10 @@ function fixturePdf() {
             assert.deepEqual(await edges(), { asks: 2 + MORE, supports: 2, challenges: 1, qualifies: 0, source: 2, drafts: 0 }, 'a redacted source is not drawn as one; draft lines wait for a selection');
             assert.equal(await node('claim', C1).getAttribute('aria-label'), 'Claim 1: Reciprocity amplifies dependent evidence (1 supports, 1 challenges)');
             assert.equal(await detail.count(), 0, 'nothing is selected to begin with');
+            // How much reading stands behind the map: an archived and a redacted finding do not count for their paper.
+            assert.equal(await canvas.locator('[data-canvas-grounding]').getAttribute('data-canvas-grounding'), '2/2');
+            assert.equal(await node('paper', P1).getAttribute('data-captured'), '1');
+            assert.equal(await node('paper', P1).getAttribute('aria-label'), 'Paper: Source dependence study');
             await noOverflow('Canvas');
             await page.screenshot({ path: path.join(shots, `canvas-${width}.png`) });
 
@@ -522,6 +526,13 @@ function fixturePdf() {
             await page.goto(home);
             await canvas.waitFor();
             assert.deepEqual(await kinds(), { question: 1, claim: 0, finding: 0, paper: 2, section: 0 });
+            // Nothing captured from them yet: the toolbar, each paper and the question's detail say so.
+            assert.equal(await canvas.locator('[data-canvas-grounding]').getAttribute('data-canvas-grounding'), '0/2');
+            assert.equal(await node('paper', P2).getAttribute('aria-label'), 'Paper: Incentive study (no findings captured)');
+            assert.equal(await node('paper', P2).evaluate(element => getComputedStyle(element).borderTopStyle), 'dashed');
+            await press(node('question', 'question'));
+            assert.equal((await page.locator('[data-canvas-detail-grounding]').textContent()).trim(), 'No findings captured from the 2 papers yet.');
+            await page.keyboard.press('Escape');
 
             // 13. The paper list fails on a first visit: said so, not drawn as a project without papers.
             control.investigation = full;

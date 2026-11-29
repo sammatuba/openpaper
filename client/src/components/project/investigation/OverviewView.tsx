@@ -3,23 +3,27 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { Archive, ArchiveRestore, ArrowDown, ArrowRight, ArrowUp, Check, ChevronDown, FlaskConical, Lightbulb, MoreHorizontal, Plus, RefreshCcw, Swords } from "lucide-react";
+import { Archive, ArchiveRestore, ArrowDown, ArrowRight, ArrowUp, BookOpen, Check, ChevronDown, FlaskConical, Lightbulb, MoreHorizontal, Plus, RefreshCcw, Swords } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { legacyCase } from "@/lib/investigation-preview";
 import type { Claim, Investigation } from "@/lib/investigation";
+import { claimLine, claimPapers, groundingLine, uncaptured } from "@/lib/grounding";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { useProjectWorkspace } from "@/components/project/ProjectWorkspaceProvider";
 import { useInvestigation } from "@/components/project/InvestigationProvider";
 import { FoldedPreview, ProseField, RELATION_KINDS, RelationTag, SectionHeading, ViewFrame, newId, useCanEdit } from "./shared";
+import { GroundingLine, PapersToRead, useGrounding } from "./ReadingGround";
 
 type CaseKey = Exclude<keyof Investigation["case"], "search_date">;
 
 // Where the investigation stands today: the four statements a returning
-// researcher needs before deciding what to do next.
+// researcher needs before deciding what to do next. They come after the
+// reading and the claims on the page, because that is the order they are
+// earned in: a position is what the findings add up to.
 const POSITION: { key: CaseKey; label: string; placeholder: string; icon: LucideIcon }[] = [
     { key: "provisional_answer", label: "Provisional answer", placeholder: "What do you currently believe, and how firmly?", icon: Lightbulb },
     { key: "unresolved_tension", label: "Unresolved tension", placeholder: "Which findings pull against each other?", icon: Swords },
@@ -36,7 +40,8 @@ const BACKGROUND: { key: CaseKey; label: string; hint: string; placeholder: stri
 
 // `before` and `after` are the document indexes of the neighbouring claims on
 // screen, so a move is always visible even when archived claims are hidden.
-function ClaimRow({ claim, index, before, after, startOpen }: { claim: Claim; index: number; before?: number; after?: number; startOpen: boolean }) {
+// `sources` says how many of the project's papers the linked evidence comes from; null while that is not known.
+function ClaimRow({ claim, index, before, after, startOpen, sources }: { claim: Claim; index: number; before?: number; after?: number; startOpen: boolean; sources: string | null }) {
     const { projectId } = useProjectWorkspace();
     const { document: doc, update } = useInvestigation();
     const canEdit = useCanEdit();
@@ -59,6 +64,7 @@ function ClaimRow({ claim, index, before, after, startOpen }: { claim: Claim; in
                                     const count = relations.filter(relation => relation.relation === kind).length;
                                     return count ? <RelationTag key={kind} relation={kind} count={count} /> : null;
                                 })}
+                                {sources && <span data-claim-sources className="text-xs text-muted-foreground">{sources}</span>}
                                 <span className="sr-only">View the evidence for this claim</span>
                             </Link>
                         ) : (
@@ -103,14 +109,31 @@ function ClaimRow({ claim, index, before, after, startOpen }: { claim: Claim; in
 
 // The shortest path to a first drafted paragraph, derived from what the
 // project already contains. It disappears once every step has happened.
+// Reading has no record of its own yet. Its step is done once a finding has
+// been captured from a passage of one of the project's papers, which is the
+// only evidence of reading the project holds; until then it is what the guide
+// asks for, before any finding or claim. An open reader is not reading done:
+// the step stays, its button stays where focus can return to it, and the way
+// on to Evidence is offered beside it. A project with no papers has read
+// nothing; while the list is still loading the step is left alone, as the one
+// before it is.
+type StepAction = { label: string; href?: string; run?: () => void };
 function NextStep({ focusQuestion, addClaim }: { focusQuestion: () => void; addClaim: () => void }) {
-    const { projectId, papers, isPapersLoading, openAddPapers } = useProjectWorkspace();
+    const { projectId, papers, isPapersLoading, openAddPapers, openPaper, openPaperIds } = useProjectWorkspace();
     const { document: doc } = useInvestigation();
+    const { ground, known } = useGrounding();
     const base = `/projects/${projectId}`;
     const drafted = doc.manuscript.sections.some(section => section.blocks.some(block => block.kind !== "gap"));
-    const steps: { label: string; done: boolean; detail: string; action: { label: string; href?: string; run?: () => void } }[] = [
+    const toRead = (known ? uncaptured(ground, papers)[0] : undefined) ?? papers[0];
+    const steps: { label: string; done: boolean; detail: string; action: StepAction; then?: StepAction }[] = [
         { label: "State the question", done: !!doc.case.question.trim(), detail: "Start with the disputed question this project should resolve.", action: { label: "Write the question", run: focusQuestion } },
         { label: "Add a paper", done: papers.length > 0 || isPapersLoading, detail: "Add the closest related work and the papers whose findings conflict.", action: { label: "Add papers", run: () => openAddPapers() } },
+        {
+            label: "Read a paper", done: (known && ground.drawn > 0) || (isPapersLoading && !papers.length),
+            detail: "Open a paper and read it with the question beside you, before you record a finding or state a claim.",
+            action: { label: "Open a paper", run: () => toRead && openPaper(toRead) },
+            then: openPaperIds.length ? { label: "Capture a finding", href: `${base}/evidence` } : undefined,
+        },
         { label: "Capture a finding", done: doc.findings.length > 0, detail: "Select an exact passage and record what the source observed, separately from how you read it.", action: { label: "Go to Evidence", href: `${base}/evidence` } },
         doc.claims.length
             ? { label: "Link it to a claim", done: doc.relations.length > 0, detail: "Say whether a finding supports, challenges or qualifies one of your claims.", action: { label: "Link evidence", href: `${base}/evidence` } }
@@ -127,9 +150,12 @@ function NextStep({ focusQuestion, addClaim }: { focusQuestion: () => void; addC
                     <h2 id="next-step-heading" className="text-sm font-semibold">Next: {next.label.toLowerCase()}</h2>
                     <p className="mt-1 text-sm leading-6 text-muted-foreground">{next.detail}</p>
                 </div>
-                {next.action.href
-                    ? <Button asChild size="sm"><Link href={next.action.href}>{next.action.label}<ArrowRight aria-hidden className="h-4 w-4" /></Link></Button>
-                    : <Button size="sm" onClick={next.action.run}>{next.action.label}<ArrowRight aria-hidden className="h-4 w-4" /></Button>}
+                <div className="flex flex-wrap items-center gap-2">
+                    {next.action.href
+                        ? <Button asChild size="sm"><Link href={next.action.href}>{next.action.label}<ArrowRight aria-hidden className="h-4 w-4" /></Link></Button>
+                        : <Button size="sm" onClick={next.action.run}>{next.action.label}<ArrowRight aria-hidden className="h-4 w-4" /></Button>}
+                    {next.then?.href && <Button asChild variant="outline" size="sm"><Link href={next.then.href}>{next.then.label}</Link></Button>}
+                </div>
             </div>
             <ol className="mt-4 flex flex-wrap gap-x-5 gap-y-1.5 text-xs">
                 {steps.map((step, index) => (
@@ -147,14 +173,26 @@ function NextStep({ focusQuestion, addClaim }: { focusQuestion: () => void; addC
 }
 
 export function OverviewView() {
-    const { project, papers, isProjectLoading, projectError } = useProjectWorkspace();
+    const { project, papers, isPapersLoading, isProjectLoading, projectError, openPaper, openAddPapers } = useProjectWorkspace();
     const { document: doc, update, status, loaded } = useInvestigation();
+    const { ground, known } = useGrounding();
     const canEdit = useCanEdit();
     const params = useSearchParams();
     const linkedClaim = params.get("claim");
     const lastFocused = useRef("");
     const added = useRef(new Set<string>());
     const [showArchived, setShowArchived] = useState(false);
+    // The position fields are shown on request while there is nothing behind them, and stay once shown:
+    // a field must not leave the page because its last character was deleted.
+    const [positionAsked, setPositionAsked] = useState(false);
+    const focusPosition = useRef(false);
+    const positionEmpty = POSITION.every(item => !(doc.case[item.key] || "").trim());
+    useEffect(() => { if (!positionEmpty) setPositionAsked(true); }, [positionEmpty]);
+    useEffect(() => {
+        if (!positionAsked || !focusPosition.current) return;
+        focusPosition.current = false;
+        window.document.getElementById(`position-${POSITION[0].key}`)?.focus();
+    }, [positionAsked]);
 
     // Deep links from Evidence and Write land on the claim they name.
     useEffect(() => {
@@ -193,6 +231,13 @@ export function OverviewView() {
     const hasLegacyBrief = !!(project?.description || project?.research_brief);
     const caseIsEmpty = !Object.entries(doc.case).some(([key, value]) => key !== "search_date" && typeof value === "string" && value.trim());
     const activeFindings = doc.findings.filter(finding => !finding.archived).length;
+    const nothingCaptured = known && !ground.drawn;
+    // An editor with nothing captured and no position written is told to read first; the fields are one button away.
+    const readFirst = canEdit && nothingCaptured && positionEmpty && !positionAsked;
+    // The investigation is in and the paper list is still on its way: whether to ask is not known yet,
+    // so neither the note nor empty fields are shown, and nothing is swapped under the cursor when it arrives.
+    const undecided = canEdit && loaded && !known && isPapersLoading && positionEmpty && !positionAsked;
+    const toRead = uncaptured(ground, papers)[0] ?? papers[0];
 
     return (
         <ViewFrame>
@@ -217,27 +262,54 @@ export function OverviewView() {
 
                 {canEdit && loaded && <NextStep focusQuestion={focusQuestion} addClaim={addClaim} />}
 
-                <section aria-labelledby="position-heading" className="space-y-4">
-                    <SectionHeading id="position-heading" title="Where it stands" description="Your working position. Record uncertainty before drafting an answer." />
-                    <div className="grid gap-3 sm:grid-cols-2">
-                        {POSITION.map(item => (
-                            <div key={item.key} className="rounded-xl bg-muted/40 p-4">
-                                <item.icon aria-hidden className="mb-2 h-4 w-4 text-blue-500" />
-                                <ProseField label={item.label} placeholder={item.placeholder} value={doc.case[item.key] || ""}
-                                    onChange={value => update(draft => { draft.case[item.key] = value; })} />
-                            </div>
-                        ))}
-                    </div>
-                </section>
+                {/* Reading, then claims, then position: the order they are earned in. */}
+                {/* A project with no papers has nothing to read: the guide's "add a paper" stands. */}
+                {loaded && papers.length > 0 && (
+                    <section aria-labelledby="reading-heading" className="space-y-3">
+                        <SectionHeading id="reading-heading" title="Reading" description="Read the papers against the question before stating a claim or a position." />
+                        <p className="text-sm leading-6"><GroundingLine /></p>
+                        <PapersToRead />
+                    </section>
+                )}
 
                 <section aria-labelledby="claims-heading" className="space-y-2">
-                    <SectionHeading id="claims-heading" title="Claims" description="The argument, one claim at a time. Each claim shows the evidence linked to it.">
+                    <SectionHeading id="claims-heading" title="Claims" description="The argument, one claim at a time. Each claim shows the evidence linked to it and how many papers that evidence comes from.">
                         {archivedCount > 0 && <Button variant="ghost" size="sm" aria-pressed={showArchived} onClick={() => setShowArchived(!showArchived)}>{showArchived ? "Hide" : "Show"} archived ({archivedCount})</Button>}
                     </SectionHeading>
                     {shownClaims.length > 0
-                        ? <ol className="divide-y">{shownClaims.map(({ claim, index }, position) => <ClaimRow key={claim.id} claim={claim} index={index} before={shownClaims[position - 1]?.index} after={shownClaims[position + 1]?.index} startOpen={added.current.has(claim.id) || claim.id === linkedClaim} />)}</ol>
-                        : <p className="py-3 text-sm leading-6 text-muted-foreground">{doc.claims.length ? "Every claim is archived." : "No claims yet. A claim is a statement the evidence can support, challenge or qualify."}</p>}
+                        ? <ol className="divide-y">{shownClaims.map(({ claim, index }, position) => <ClaimRow key={claim.id} claim={claim} index={index} before={shownClaims[position - 1]?.index} after={shownClaims[position + 1]?.index} startOpen={added.current.has(claim.id) || claim.id === linkedClaim} sources={known ? claimLine(claimPapers(doc, claim.id, papers), ground) : null} />)}</ol>
+                        : <p className="py-3 text-sm leading-6 text-muted-foreground">{doc.claims.length ? "Every claim is archived." : nothingCaptured ? "No claims yet. A claim is what the findings add up to: capture what the papers found first." : "No claims yet. A claim is a statement the evidence can support, challenge or qualify."}</p>}
                     {canEdit && <Button variant="outline" size="sm" onClick={addClaim}><Plus aria-hidden className="h-4 w-4" />Add claim</Button>}
+                </section>
+
+                <section aria-labelledby="position-heading" className="space-y-4">
+                    <SectionHeading id="position-heading" title="Where it stands" description="Your working position. Record uncertainty before drafting an answer." />
+                    {readFirst ? (
+                        // Nothing captured and nothing written: the fields would ask for a belief with no reading behind it.
+                        <div data-position-note className="rounded-xl bg-muted/40 p-4">
+                            <p className="text-sm leading-6">A position comes after reading. {groundingLine(ground)}.</p>
+                            <div className="mt-3 flex flex-wrap gap-2">
+                                {toRead
+                                    ? <Button variant="outline" size="sm" onClick={() => openPaper(toRead)}><BookOpen aria-hidden className="h-4 w-4" />Open a paper</Button>
+                                    : <Button variant="outline" size="sm" onClick={() => openAddPapers()}><Plus aria-hidden className="h-4 w-4" />Add papers</Button>}
+                                <Button variant="ghost" size="sm" onClick={() => { focusPosition.current = true; setPositionAsked(true); }}>Write a position now</Button>
+                            </div>
+                        </div>
+                    ) : undecided ? null : (
+                        <>
+                            {known && <p className="text-xs leading-5 text-muted-foreground"><GroundingLine /></p>}
+                            {/* A field that has been focused stays: the note never replaces one the researcher is in. */}
+                            <div className="grid gap-3 sm:grid-cols-2" onFocus={() => setPositionAsked(true)}>
+                                {POSITION.map(item => (
+                                    <div key={item.key} className="rounded-xl bg-muted/40 p-4">
+                                        <item.icon aria-hidden className="mb-2 h-4 w-4 text-blue-500" />
+                                        <ProseField id={`position-${item.key}`} label={item.label} placeholder={item.placeholder} value={doc.case[item.key] || ""}
+                                            onChange={value => update(draft => { draft.case[item.key] = value; })} />
+                                    </div>
+                                ))}
+                            </div>
+                        </>
+                    )}
                 </section>
 
                 <section aria-labelledby="background-heading" className="space-y-5">

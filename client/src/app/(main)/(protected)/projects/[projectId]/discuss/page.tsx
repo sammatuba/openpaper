@@ -14,6 +14,7 @@ import { MentionInput } from "@/components/chat/MentionInput";
 import { MentionSelection, EMPTY_MENTION_SELECTION } from "@/components/chat/MentionAutocomplete";
 import { isChatCreditAtLimit, useSubscription } from "@/hooks/useSubscription";
 import { useProjectWorkspace } from "@/components/project/ProjectWorkspaceProvider";
+import { GroundingLine, PapersToRead, useGrounding } from "@/components/project/investigation/ReadingGround";
 
 const RESEARCH_TASKS = [
     {
@@ -58,6 +59,7 @@ function ProjectPage() {
     const submittingRef = useRef(false);
     const textareaRef = useRef<HTMLTextAreaElement>(null);
     const { subscription } = useSubscription();
+    const { ground, known } = useGrounding();
     const chatDisabled = isChatCreditAtLimit(subscription);
     const isViewer = project?.role === ProjectRole.Viewer;
     const task = RESEARCH_TASKS.find(item => item.id === taskId);
@@ -140,7 +142,7 @@ function ProjectPage() {
             <header>
                 <p className="mb-2 text-xs font-medium text-muted-foreground">Discuss · {papers.length} papers · {conversations.length} discussions</p>
                 <h1 className="text-2xl font-semibold leading-tight tracking-tight [overflow-wrap:anywhere]">{project.title}</h1>
-                <p className="mt-3 text-sm leading-6 text-muted-foreground">Work through a question, check the evidence, and keep your conclusions in the working brief.</p>
+                <p className="mt-3 text-sm leading-6 text-muted-foreground">Read the papers, then work through a question against them and keep your conclusions in the working brief.</p>
                 <div className="mt-4 border-l-2 border-blue-500/50 pl-3">
                     <p className="text-xs font-medium text-muted-foreground">Question in the working brief</p>
                     <p className="mt-1 line-clamp-3 text-sm leading-6 [overflow-wrap:anywhere]">{question || "What disputed question would this project resolve? Define it in the research brief."}</p>
@@ -156,6 +158,13 @@ function ProjectPage() {
                 </Link>)}
             </section>}
 
+            {/* Reading comes before any task that asks what the papers add up to. Viewers can read too. */}
+            {!!papers.length && <section aria-labelledby="reading-first-heading" className="rounded-xl border p-4">
+                <h2 id="reading-first-heading" className="text-sm font-semibold">Start with the papers</h2>
+                <p className="mt-1 text-xs leading-5 text-muted-foreground">Read them against the question before asking what they add up to. <GroundingLine /></p>
+                <PapersToRead className="mt-3" />
+            </section>}
+
             {!isViewer && !!papers.length && <section aria-labelledby="study-heading" className="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-xl border p-4">
                 <GraduationCap aria-hidden className="h-5 w-5 shrink-0 text-blue-500" />
                 <div className="min-w-48 flex-1">
@@ -166,8 +175,10 @@ function ProjectPage() {
             </section>}
 
             {!isViewer ? papers.length ? <section id="research-session" aria-labelledby="session-heading" tabIndex={-1} className="scroll-mt-5 space-y-4">
-                <div><h2 id="session-heading" className="text-lg font-semibold">What do you want to work on?</h2>
-                    <p className="mt-1 text-sm text-muted-foreground">Choose a task, add a focus if useful, then start a saved discussion.</p></div>
+                <div><h2 id="session-heading" className="text-lg font-semibold">After reading, what do you want to work on?</h2>
+                    <p className="mt-1 text-sm text-muted-foreground">Choose a task, add a focus if useful, then start a saved discussion.</p>
+                    {/* Not a lock: the task still starts. It says whose reading the answer will rest on. */}
+                    {known && ground.drawn < ground.papers && <p data-task-grounding className="mt-1 text-sm text-muted-foreground"><GroundingLine /> {!ground.drawn ? "An answer here rests" : ground.papers - ground.drawn === 1 ? "For the other one, an answer rests" : `For the other ${ground.papers - ground.drawn}, an answer rests`} on the model&apos;s reading, not yours.</p>}</div>
                 <div className="grid gap-3 sm:grid-cols-2">
                     {RESEARCH_TASKS.map(item => <button key={item.id} type="button" aria-pressed={taskId === item.id} disabled={isSubmitting}
                         onClick={() => { setTaskId(item.id); textareaRef.current?.focus({ preventScroll: true }); }}

@@ -8,6 +8,7 @@ import { cn } from "@/lib/utils";
 import { DRAFT_LINE_LIMIT, canvasIsEmpty, canvasKey, draftEdges, projectCanvas } from "@/lib/project-canvas";
 import type { CanvasEdge, CanvasEdgeKind, CanvasNode } from "@/lib/project-canvas";
 import type { Camera } from "@/lib/camera";
+import { grounding, groundingLine } from "@/lib/grounding";
 import type { Investigation, Relation } from "@/lib/investigation";
 import { investigationSession, recallInvestigation, subscribeInvestigationSnapshots } from "@/lib/investigation-snapshot";
 import { Button } from "@/components/ui/button";
@@ -47,9 +48,10 @@ const NODE_STYLE: Record<CanvasNode["kind"], string> = {
     section: "border-dashed border-slate-300 bg-background text-xs font-medium text-foreground hover:border-blue-400 dark:border-slate-600 dark:hover:border-blue-600",
 };
 // One class string per kind and state, not one merge per node per render.
+// `bare` is a paper nothing has been captured from: its border is dashed, like a draft section's.
 const nodeClasses = new Map<string, string>();
-function nodeClass(kind: CanvasNode["kind"], selected: boolean) {
-    const id = `${kind}:${selected}`;
+function nodeClass(kind: CanvasNode["kind"], selected: boolean, bare: boolean) {
+    const id = `${kind}:${selected}:${bare}`;
     let value = nodeClasses.get(id);
     if (!value) {
         value = cn(
@@ -57,6 +59,7 @@ function nodeClass(kind: CanvasNode["kind"], selected: boolean) {
             // the first paint of a very large canvas but lays nodes out mid-zoom, which makes zooming stutter.
             "absolute flex items-center gap-1.5 overflow-hidden rounded-xl border px-3 text-left shadow-xs outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
             NODE_STYLE[kind],
+            bare && "border-dashed",
             selected && "border-blue-500 ring-2 ring-blue-500/40",
         );
         nodeClasses.set(id, value);
@@ -173,6 +176,8 @@ export function ProjectCanvas() {
     }
 
     const count = (kind: CanvasNode["kind"]) => layout.nodes.reduce((sum, node) => sum + (node.kind === kind ? 1 : 0), 0);
+    // How much reading stands behind the map: papers that findings were captured from.
+    const drawnPapers = layout.nodes.reduce((sum, node) => sum + (node.kind === "paper" && node.captured ? 1 : 0), 0);
 
     return (
         <section aria-label="Project canvas" className="flex min-h-0 flex-1 flex-col">
@@ -188,7 +193,7 @@ export function ProjectCanvas() {
                 fitLabel="Fit canvas to view"
                 attributes={ATTRIBUTES}
                 className="min-h-0 flex-1"
-                toolbar={<p className="mr-auto min-w-0 truncate px-1 text-xs text-muted-foreground">{plural(count("claim"), "claim")} · {plural(count("finding"), "finding")} · {plural(count("paper"), "paper")} · {plural(count("section"), "draft section")}{stale && <> · {stale}</>}</p>}
+                toolbar={<p className="mr-auto min-w-0 truncate px-1 text-xs text-muted-foreground">{plural(count("claim"), "claim")} · {plural(count("finding"), "finding")} · {plural(count("paper"), "paper")}{count("paper") > 0 && <span data-canvas-grounding={`${drawnPapers}/${count("paper")}`}>, {drawnPapers} with findings</span>} · {plural(count("section"), "draft section")}{stale && <> · {stale}</>}</p>}
             >
                 <CanvasEdges edges={layout.edges} drafts={drafts} width={layout.width} height={layout.height} selectedKey={selected?.key ?? ""} />
                 {layout.nodes.map(node => <Node key={node.key} node={node} selected={node.key === selected?.key} onSelect={select} />)}
@@ -205,10 +210,11 @@ const Node = memo(function Node({ node, selected, onSelect }: { node: CanvasNode
             type="button"
             data-map-node={node.kind}
             data-map-key={node.key}
-            className={nodeClass(node.kind, selected)}
+            className={nodeClass(node.kind, selected, node.captured === 0)}
             style={{ left: node.x, top: node.y, width: node.w, height: node.h }}
             aria-pressed={selected}
-            aria-label={`${node.name}: ${node.label}${node.tally ? ` (${tallyWords(node.tally)})` : ""}`}
+            data-captured={node.captured ?? undefined}
+            aria-label={`${node.name}: ${node.label}${node.tally ? ` (${tallyWords(node.tally)})` : ""}${node.captured === 0 ? " (no findings captured)" : ""}`}
             // A click with no pointer behind it came from the keyboard (Enter or Space).
             onClick={event => onSelect(selected ? null : node.key, event.detail === 0)}
         >
@@ -266,6 +272,8 @@ function Detail({ node, doc, cites, base, takeFocus, toNode, onClose, go, openPa
         body = <>
             <p className="text-sm leading-6 [overflow-wrap:anywhere]">{doc.case.question.trim() || "No question yet."}</p>
             {doc.case.provisional_answer.trim() && <p className="text-sm leading-6 text-muted-foreground [overflow-wrap:anywhere]"><span className="font-medium text-foreground">Provisional answer. </span>{doc.case.provisional_answer}</p>}
+            {/* What the answer rests on, from the same document and papers the map is drawn from. */}
+            <p className="text-xs leading-5 text-muted-foreground" data-canvas-detail-grounding>{groundingLine(grounding(doc, papers))}.</p>
         </>;
         actions = <Button asChild size="sm"><Link href={`${base}/overview`}>Open Overview<ArrowRight aria-hidden className="h-4 w-4" /></Link></Button>;
     } else if (node.kind === "claim") {

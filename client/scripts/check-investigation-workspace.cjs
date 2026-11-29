@@ -94,6 +94,19 @@ const sha=text=>createHash('sha256').update(text).digest('hex');
   assert.equal(await nav.getByRole('link',{name:'Overview',exact:true}).getAttribute('aria-current'),'page');
   assert.match(await workspace.getByRole('heading',{name:/^Next: /}).innerText(),/state the question/i,'Guide starts at the question');
   assert.equal(await page.getByRole('heading',{name:'What do you want to work on?'}).count(),0,'Discussion starter is not stacked under the case');
+  // Reading comes before claims, and claims before position. With nothing captured the position is not asked for.
+  {
+   const top=async name=>(await workspace.getByRole('heading',{name,exact:true}).boundingBox()).y;
+   assert.ok(await top('Reading')<await top('Claims')&&await top('Claims')<await top('Where it stands'),'Reading, then claims, then position');
+   assert.match(await workspace.locator('section[aria-labelledby="reading-heading"] [data-grounding]').innerText(),new RegExp('^No findings captured from the '+(fixture.sources.length===1?'paper':fixture.sources.length+' papers')+' yet\\.$'));
+   assert.equal(await workspace.locator('[data-papers-to-read="uncaptured"]').getByRole('button').count(),Math.min(fixture.sources.length,5),'Papers nothing was captured from are listed');
+   const note=workspace.locator('[data-position-note]');await note.waitFor();
+   assert.match(await note.innerText(),/A position comes after reading/);
+   assert.equal(await workspace.getByLabel('Provisional answer',{exact:true}).count(),0,'An unread project is not asked what it believes');
+   await note.getByRole('button',{name:'Write a position now',exact:true}).click();
+   assert.equal(await workspace.getByLabel('Provisional answer',{exact:true}).evaluate(element=>element===document.activeElement),true,'The fields are one step away, and focus lands in the first');
+   assert.equal(await note.count(),0);assert.equal(saved,null,'Showing the fields writes nothing');
+  }
   await workspace.getByRole('button',{name:'Start from existing brief (unsaved)',exact:true}).click();
   assert.equal(await workspace.getByLabel('Question',{exact:true}).inputValue(),'A legacy research question?');assert.equal(await workspace.getByLabel('Provisional answer',{exact:true}).inputValue(),'Imported synthesis remains provisional.');assert.equal(revision,0);assert.equal(saved,null);
   await workspace.getByLabel('Question',{exact:true}).fill('Does signaling affect agreement?');
@@ -106,7 +119,18 @@ const sha=text=>createHash('sha256').update(text).digest('hex');
   assert.equal(puts,1,'Shortcut does not write an unchanged investigation');assert.equal(revision,1);
   assert.equal(await page.getByRole('heading',{level:1,name:'Does signaling affect agreement?',exact:true}).count(),1,'Page heading is the research question');
   assert.equal(saved.case.question,'Does signaling affect agreement?');const claimId=saved.claims[0].id;
-  assert.match(await workspace.getByRole('heading',{name:/^Next: /}).innerText(),/capture a finding/i,'Guide advances to evidence capture');
+  // A claim was stated before anything was read: allowed, and the guide still asks for the reading first.
+  assert.match(await workspace.getByRole('heading',{name:/^Next: /}).innerText(),/read a paper/i,'Guide asks for reading before a finding');
+  const openFromGuide=workspace.getByRole('region',{name:/^Next: /}).getByRole('button',{name:'Open a paper',exact:true});
+  await openFromGuide.click();
+  await page.getByRole('button',{name:'Close reader',exact:true}).waitFor();
+  assert.match(await workspace.getByRole('heading',{name:/^Next: /}).innerText(),/read a paper/i,'An open reader is not reading done');
+  assert.equal(await workspace.getByRole('region',{name:/^Next: /}).getByRole('link',{name:'Capture a finding',exact:true}).getAttribute('href'),'/projects/'+projectId+'/evidence','With a paper open, the way on to Evidence is offered');
+  await page.getByRole('button',{name:'Close reader',exact:true}).click();
+  await openFromGuide.evaluate(el=>new Promise(done=>{const until=performance.now()+1000;const look=()=>el===document.activeElement||performance.now()>until?done():requestAnimationFrame(look);look();}));
+  assert.equal(await openFromGuide.evaluate(element=>element===document.activeElement),true,'Closing the reader returns focus to the button that opened it');
+  assert.equal(await workspace.getByRole('region',{name:/^Next: /}).getByRole('link',{name:'Capture a finding',exact:true}).count(),0);
+  assert.equal(puts,1,'Opening and closing a paper writes nothing');
   await noOverflow('Overview');
   await page.waitForTimeout(400);await page.screenshot({path:path.resolve(__dirname,`../../.meos/artifacts/investigation-workspace/case-${width}.png`),fullPage:true});
   await nav.getByRole('link',{name:'Evidence',exact:true}).click();
@@ -401,6 +425,17 @@ const sha=text=>createHash('sha256').update(text).digest('hex');
   await nav.getByRole('link',{name:'Overview',exact:true}).click();await workspace.getByLabel('Claim statement').first().waitFor();
   assert.equal(await workspace.getByRole('heading',{name:/^Next: /}).count(),0,'Guide disappears once every step has happened');
   assert.match(await workspace.locator('#claim-'+saved.claims[0].id).innerText(),/Supports 1[\s\S]*Qualifies 1/,'Claim shows linked evidence counts');
+  // What was captured now stands behind the claims and the position.
+  {
+   const drawn=new Set(saved.findings.filter(finding=>!finding.archived&&finding.source.kind==='anchored'&&fixture.sources.some(source=>source.id===finding.source.paper_id)).map(finding=>finding.source.paper_id)).size;
+   assert.ok(drawn>0,'The journey captured findings from project papers');
+   assert.equal(await workspace.locator('section[aria-labelledby="reading-heading"] [data-grounding]').getAttribute('data-grounding'),drawn+'/'+fixture.sources.length);
+   assert.equal(await workspace.locator('section[aria-labelledby="position-heading"] [data-grounding]').getAttribute('data-grounding'),drawn+'/'+fixture.sources.length,'Position carries its grounding');
+   const linked=new Set(saved.relations.filter(relation=>relation.claim_id===saved.claims[0].id).map(relation=>relation.finding_id));
+   const behind=new Set(saved.findings.filter(finding=>linked.has(finding.id)&&!finding.archived&&finding.source.kind==='anchored'&&fixture.sources.some(source=>source.id===finding.source.paper_id)).map(finding=>finding.source.paper_id)).size;
+   assert.equal(await workspace.locator('#claim-'+saved.claims[0].id+' [data-claim-sources]').innerText(),behind?'from '+behind+' of '+fixture.sources.length+(fixture.sources.length===1?' paper':' papers'):'from no paper in this project','Claim says how many papers its evidence comes from');
+   assert.equal(await workspace.locator('[data-position-note]').count(),0);
+  }
   await noOverflow('Populated overview');
   for(const theme of ['dark','light']){
    await page.evaluate(theme=>{localStorage.setItem('darkMode',theme);document.documentElement.classList.toggle('dark',theme==='dark');},theme);const suffix=theme==='dark'?'-dark':'';

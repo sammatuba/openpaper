@@ -1,6 +1,6 @@
 {
   "intent": "docs/work/INTENT-textfold-reading-space.md",
-  "phase": "Textfold reading space deployed and TARA brief verified",
+  "phase": "Reading-first: slice 0 implemented and verified locally (uncommitted, not deployed); slice 1 intent written. Owner instruction 2026-11-29: one release line",
   "branch": "feat/spatial-workspace",
   "gcp": {
     "project": "openpaper-sammatuba",
@@ -8,9 +8,9 @@
     "region": "asia-southeast1",
     "public_url": "https://openpaper-1061746501640.asia-southeast1.run.app"
   },
-  "next_action": "Release complete. The TARA owner can select the primary brief, development gate, decoding settings and reviewer roster before data collection.",
+  "next_action": "Owner says go on step 1 of docs/work/INTENT-single-release-line.md (commit reading-first slice 0), and answers the layout question at the end of docs/work/INTENT-reading-record.md. Then: fast-forward master, verify, release from master, cut the other branches and unused images, each on the owner's go; implement slice 1 on the one line.",
   "blocked_on": [],
-  "updated": "2026-11-26T04:51:32+00:00",
+  "updated": "2026-11-29T12:00:00+00:00",
   "done": [
     "bootstrap (project, billing, APIs, registry, SA, queue, GCS bucket+CORS+HMAC)",
     "Cloud Build 98fc719b: 5 images",
@@ -63,9 +63,9 @@
   },
   "deployment_intent": "docs/work/INTENT-personal-cloud-run-deploy.md",
   "account_requirements": {
-    "cloudflare": "verified personal account 8cb8c98e46cb95e53dd9569a8e53d34e; papers.jansammat26.workers.dev deployed; temporary authentication config copy cleaned",
+    "cloudflare": "verified personal account 8cb8c98e46cb95e53dd9569a8e53d34e; papers.sammatuba.workers.dev deployed; temporary authentication config copy cleaned",
     "gcp": "personal account verified; reviewed stack deployed; one-result Exa check passed using deployed image and runtime identity",
-    "oauth": "operator registered browser and MCP callback URIs for papers.jansammat26.workers.dev",
+    "oauth": "operator registered browser and MCP callback URIs for papers.sammatuba.workers.dev",
     "chatgpt": "Operator confirmed ChatGPT OAuth connection and paper search work"
   },
   "pilot_session_authorization": "Operator explicitly approved temporary owner session, at most 30 minutes, token memory-only, delete on finish, in resumed session",
@@ -617,11 +617,75 @@
     "build": "a993b527-883d-4e1d-babb-0a4b69f51cde",
     "client_image": "asia-southeast1-docker.pkg.dev/openpaper-sammatuba/openpaper/client@sha256:9d82666685c9aec16802045f9ada49c46c4d207f01e8a8822b099be8791fd343"
   },
-  "work_id": "textfold-reading-space",
+  "reading_first": {
+    "strategy": "docs/work/STRATEGY-reading-first.md",
+    "date": "2026-11-29",
+    "status": "Strategy approved by the owner as recommended on 2026-11-29 (A order with grounding, B reader declares read, C slice 0 then 1). Slice 0 implemented and verified locally; uncommitted, not deployed. Slices 1 to 3 not started.",
+    "intent": "docs/work/INTENT-reading-first-order.md",
+    "verification": "docs/work/VERIFICATION-reading-first-order.md",
+    "checks": "test:textfold (10 unit scripts incl. new test-grounding), tsc, lint on 6 changed source files, production build, 9 browser checks at 1440 and 390 px incl. new test:reading-first:browser, git diff --check: all pass on the final code. No server suite, model or production run.",
+    "review": "Fresh Claude reviewer agent (same model family as the author; ./meos review not run): accept with findings, none blocking; 2 important and 6 minor. Six fixed, one accepted into the intent, one (discussion scope follows open reader tabs) left as an owner question. Fixes not re-reviewed.",
+    "slice_1": {
+      "intent": "docs/work/INTENT-reading-record.md",
+      "status": "Intent written 2026-11-29 on the owner's instruction; not implemented",
+      "summary": "Read destination, six fixed questions, per project/paper/reader reading record in a new table project_paper_reading, passages located in the extracted text on a best effort, one finding captured from question 3. No model.",
+      "owner_decisions_open": [
+        "Layout: guide as the page with the paper in the docked reader (recommended), or the paper in the main area",
+        "Commit slice 0 on its own first (recommended): slice 1 edits the same files"
+      ],
+      "migration": "project_reading_01 follows research_core_01 on the one release line; no re-parenting, no port (owner instruction 2026-11-29)"
+    },
+    "release_lines": "Read from git 2026-11-29: live server line feat/tutor-mode-server (migrations end at project_investigation_01, no research core; head 6b7416c8 is one commit past the live image d6b10239); live client line release/finding-passage-client (Overview is the project home; no canvas, no study session card). Superseded as practice by single_release_line.",
+    "open_questions": [
+      "Should opening a paper from Start with the papers on Discuss leave the next discussion's scope alone?",
+      "Generated paper summary hidden until the reader answers the first question (slice 1 default, not yet put to the owner)"
+    ],
+    "decision": "Project order becomes question, read, findings, claims, position, draft. Reading is a destination with a per-paper reading record in the researcher's words; the tutor becomes a reading guide without diagnostic or levels; the present study session is kept as an after-reading check.",
+    "slices": [
+      "0 order and grounding (client only)",
+      "1 Read destination and reading record (no model)",
+      "2 reading companion on the paper chat path (model; needs an authorized real-model run)",
+      "3 questions across reading records"
+    ],
+    "owner_decisions": [
+      "A order with visible grounding, no lock (taken 2026-11-29)",
+      "B read is the reader's declaration backed by the record (taken 2026-11-29)",
+      "C slice 0 then slice 1 (taken 2026-11-29)"
+    ],
+    "evidence": "Source read on feat/spatial-workspace at 5f60075a. Live release 4eb50921 read by git: no project study session, no Study these papers card; 5b9a5e8d is not an ancestor of it. No browser, production or model run.",
+    "previous_work": "textfold-reading-space, closed 2026-11-26 (INTENT and VERIFICATION-textfold-reading-space.md); top-level intent and verification keys still name it until an intent for this work exists"
+  },
+  "work_id": "reading-first",
   "references": [
-    "docs/work/INTENT-textfold-reading-space.md",
-    "docs/work/VERIFICATION-textfold-reading-space.md"
+    "docs/work/STRATEGY-reading-first.md",
+    "docs/work/INTENT-reading-first-order.md",
+    "docs/work/VERIFICATION-reading-first-order.md",
+    "docs/work/INTENT-reading-record.md",
+    "docs/work/INTENT-single-release-line.md"
   ],
-  "status": "closed",
-  "blockers": []
+  "status": "slice 0 verified locally; slice 1 and single-release-line intents awaiting the owner",
+  "blockers": [],
+  "single_release_line": {
+    "intent": "docs/work/INTENT-single-release-line.md",
+    "instruction": "Owner, 2026-11-29: we should have only one release line for cost-efficiency. cut anything else",
+    "line": "master (origin default; 101 commits behind feat/spatial-workspace, 0 ahead, fast-forwardable)",
+    "status": "Intent written; no step taken. No commit, push, deployment or deletion made.",
+    "first_release_carries": [
+      "research core (migration research_core_01, 17 tables, no new endpoint)",
+      "project tutor (server and client)",
+      "canvas as project home and the flow changes",
+      "reading-first slice 0"
+    ],
+    "to_cut_after_release_confirmed": [
+      "branches feat/tutor-mode-server, feat/tutor-mode-client, release/finding-passage-client, fix/investigation-dated-papers",
+      "feature branches already contained in master",
+      "never-deployed images and revisions older than the rollback one, listed from the registry first"
+    ],
+    "needs_owner_go": [
+      "commit slice 0",
+      "fast-forward and push master",
+      "release from master including the research core production migration",
+      "each deletion"
+    ]
+  }
 }
