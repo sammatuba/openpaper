@@ -232,6 +232,8 @@ export interface PdfHighlighterViewerProps {
 	/** Focus / read mode state for the PdfToolbar toggle. */
 	isReadMode?: boolean;
 	onToggleReadMode?: () => void;
+	/** Reports each text selection the reader makes, with the page it starts on. */
+	onTextSelected?: (selection: { text: string; page: number }) => void;
 }
 
 /** Syncs PdfLoader's render-prop pdfDocument into parent state without calling setState during render. */
@@ -295,7 +297,10 @@ export function PdfHighlighterViewer(props: PdfHighlighterViewerProps) {
 		sidePanelOpen = false,
 		isReadMode = false,
 		onToggleReadMode,
+		onTextSelected,
 	} = props;
+	const textSelected = useRef(onTextSelected);
+	textSelected.current = onTextSelected;
 
 	// Position anchors for inline annotation cards
 	interface AnnotationCardEntry {
@@ -695,6 +700,9 @@ export function PdfHighlighterViewer(props: PdfHighlighterViewerProps) {
 		(selection: PdfSelection) => {
 			setCurrentSelection(selection);
 			setSelectedText(selection.content.text || "");
+			if (selection.content.text?.trim()) {
+				textSelected.current?.({ text: selection.content.text, page: selection.position.boundingRect.pageNumber });
+			}
 			setIsHighlightInteraction(false);
 
 			// Prefer the DOM selection rect (accurate for multi-line text), but fall

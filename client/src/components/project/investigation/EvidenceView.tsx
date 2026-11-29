@@ -114,6 +114,8 @@ export function EvidenceView() {
         if (deepLinked && lastFocused.current !== deepLinked && doc.findings.some(finding => finding.id === deepLinked)) {
             window.document.getElementById("finding-" + deepLinked)?.scrollIntoView({ block: "start" });
             lastFocused.current = deepLinked;
+            // A finding linked to by id is one to look at: open it.
+            setOpened(previous => (previous[deepLinked] ? previous : { ...previous, [deepLinked]: true }));
         }
     }, [deepLinked, doc.findings]);
 

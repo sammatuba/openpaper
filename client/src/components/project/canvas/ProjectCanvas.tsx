@@ -3,7 +3,10 @@
 import Link from "next/link";
 import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { RefObject } from "react";
-import { ArrowRight, BookOpen, FileText, Map as MapIcon, PenLine, X } from "lucide-react";
+import { ArrowRight, BookOpen, CheckCircle2, FileText, Map as MapIcon, PenLine, X } from "lucide-react";
+import { readingLine } from "@/lib/reading";
+import type { ReadingStatus } from "@/lib/reading";
+import { useReadings } from "@/components/project/reading/ReadingsProvider";
 import { cn } from "@/lib/utils";
 import { DRAFT_LINE_LIMIT, canvasIsEmpty, canvasKey, draftEdges, projectCanvas } from "@/lib/project-canvas";
 import type { CanvasEdge, CanvasEdgeKind, CanvasNode } from "@/lib/project-canvas";
@@ -101,6 +104,7 @@ const tallyWords = (tally: Record<Relation["relation"], number>) => {
 export function ProjectCanvas() {
     const { projectId, project, papers, isProjectLoading, isPapersLoading, papersError, projectError, openPaper, openAddPapers } = useProjectWorkspace();
     const { document: current, status, loaded } = useInvestigation();
+    const readings = useReadings();
     // On a return visit the last saved copy is drawn while the current one loads.
     // Subscribed, so a copy that is dropped (a refusal arriving late) leaves the screen without waiting for another render.
     const snapshot = useSyncExternalStore(subscribeInvestigationSnapshots, () => recallInvestigation(projectId), () => null);
@@ -178,6 +182,8 @@ export function ProjectCanvas() {
     const count = (kind: CanvasNode["kind"]) => layout.nodes.reduce((sum, node) => sum + (node.kind === kind ? 1 : 0), 0);
     // How much reading stands behind the map: papers that findings were captured from.
     const drawnPapers = layout.nodes.reduce((sum, node) => sum + (node.kind === "paper" && node.captured ? 1 : 0), 0);
+    // And papers the reader has marked read, once their reading records are in.
+    const readPapers = layout.nodes.reduce((sum, node) => sum + (node.kind === "paper" && readings.byPaper.get(node.ref)?.status === "read" ? 1 : 0), 0);
 
     return (
         <section aria-label="Project canvas" className="flex min-h-0 flex-1 flex-col">
@@ -193,10 +199,10 @@ export function ProjectCanvas() {
                 fitLabel="Fit canvas to view"
                 attributes={ATTRIBUTES}
                 className="min-h-0 flex-1"
-                toolbar={<p className="mr-auto min-w-0 truncate px-1 text-xs text-muted-foreground">{plural(count("claim"), "claim")} · {plural(count("finding"), "finding")} · {plural(count("paper"), "paper")}{count("paper") > 0 && <span data-canvas-grounding={`${drawnPapers}/${count("paper")}`}>, {drawnPapers} with findings</span>} · {plural(count("section"), "draft section")}{stale && <> · {stale}</>}</p>}
+                toolbar={<p className="mr-auto min-w-0 truncate px-1 text-xs text-muted-foreground">{plural(count("claim"), "claim")} · {plural(count("finding"), "finding")} · {plural(count("paper"), "paper")}{count("paper") > 0 && readings.loaded && <span data-canvas-reading={`${readPapers}/${count("paper")}`}>, {readPapers} read</span>}{count("paper") > 0 && <span data-canvas-grounding={`${drawnPapers}/${count("paper")}`}>, {drawnPapers} with findings</span>} · {plural(count("section"), "draft section")}{stale && <> · {stale}</>}</p>}
             >
                 <CanvasEdges edges={layout.edges} drafts={drafts} width={layout.width} height={layout.height} selectedKey={selected?.key ?? ""} />
-                {layout.nodes.map(node => <Node key={node.key} node={node} selected={node.key === selected?.key} onSelect={select} />)}
+                {layout.nodes.map(node => <Node key={node.key} node={node} selected={node.key === selected?.key} onSelect={select} reading={node.kind === "paper" && readings.loaded ? (readings.byPaper.get(node.ref)?.status ?? "not_started") : undefined} />)}
             </Surface>
             {selected && <Detail node={selected} doc={doc} cites={layout.cites.get(selected.key)?.size ?? 0} base={base} takeFocus={toDetail} toNode={() => focusNode(selected.key)} onClose={() => { focusNode(selected.key); select(null); }} go={go} openPaper={openPaper} />}
         </section>
@@ -204,7 +210,8 @@ export function ProjectCanvas() {
 }
 
 // Selecting changes two nodes; the rest keep what they rendered.
-const Node = memo(function Node({ node, selected, onSelect }: { node: CanvasNode; selected: boolean; onSelect: (key: string | null, focusDetail?: boolean) => void }) {
+const READING_WORDS: Record<ReadingStatus, string> = { not_started: "not read", reading: "reading", read: "read" };
+const Node = memo(function Node({ node, selected, onSelect, reading }: { node: CanvasNode; selected: boolean; onSelect: (key: string | null, focusDetail?: boolean) => void; reading?: ReadingStatus }) {
     return (
         <button
             type="button"
@@ -214,11 +221,14 @@ const Node = memo(function Node({ node, selected, onSelect }: { node: CanvasNode
             style={{ left: node.x, top: node.y, width: node.w, height: node.h }}
             aria-pressed={selected}
             data-captured={node.captured ?? undefined}
-            aria-label={`${node.name}: ${node.label}${node.tally ? ` (${tallyWords(node.tally)})` : ""}${node.captured === 0 ? " (no findings captured)" : ""}`}
+            data-reading={reading}
+            aria-label={`${node.name}: ${node.label}${node.tally ? ` (${tallyWords(node.tally)})` : ""}${reading ? ` (${READING_WORDS[reading]})` : ""}${node.captured === 0 ? " (no findings captured)" : ""}`}
             // A click with no pointer behind it came from the keyboard (Enter or Space).
             onClick={event => onSelect(selected ? null : node.key, event.detail === 0)}
         >
-            {node.kind === "paper" && <FileText aria-hidden className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />}
+            {node.kind === "paper" && (reading === "read"
+                ? <CheckCircle2 aria-hidden className="h-3.5 w-3.5 shrink-0 text-green-700 dark:text-green-400" />
+                : <FileText aria-hidden className={cn("h-3.5 w-3.5 shrink-0", reading === "reading" ? "text-blue-600" : "text-muted-foreground")} />)}
             {node.kind === "section" && <PenLine aria-hidden className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />}
             <span className={cn("[overflow-wrap:anywhere]", node.kind === "question" ? "line-clamp-4" : node.kind === "section" ? "line-clamp-1" : "line-clamp-2")}>{node.label}</span>
             {node.tally && <Tally tally={node.tally} />}
@@ -258,6 +268,7 @@ function Detail({ node, doc, cites, base, takeFocus, toNode, onClose, go, openPa
     openPaper: ReturnType<typeof useProjectWorkspace>["openPaper"];
 }) {
     const { papers } = useProjectWorkspace();
+    const readings = useReadings();
     const region = useRef<HTMLElement>(null);
     useEffect(() => {
         if (!takeFocus.current) return;
@@ -273,7 +284,12 @@ function Detail({ node, doc, cites, base, takeFocus, toNode, onClose, go, openPa
             <p className="text-sm leading-6 [overflow-wrap:anywhere]">{doc.case.question.trim() || "No question yet."}</p>
             {doc.case.provisional_answer.trim() && <p className="text-sm leading-6 text-muted-foreground [overflow-wrap:anywhere]"><span className="font-medium text-foreground">Provisional answer. </span>{doc.case.provisional_answer}</p>}
             {/* What the answer rests on, from the same document and papers the map is drawn from. */}
-            <p className="text-xs leading-5 text-muted-foreground" data-canvas-detail-grounding>{groundingLine(grounding(doc, papers))}.</p>
+            <p className="text-xs leading-5 text-muted-foreground" data-canvas-detail-grounding>
+                {readings.loaded && papers.length
+                    ? <span data-canvas-detail-reading>{readingLine(readings.readings, papers.map(paper => paper.id))}. </span>
+                    : null}
+                {groundingLine(grounding(doc, papers))}.
+            </p>
         </>;
         actions = <Button asChild size="sm"><Link href={`${base}/overview`}>Open Overview<ArrowRight aria-hidden className="h-4 w-4" /></Link></Button>;
     } else if (node.kind === "claim") {
@@ -338,7 +354,10 @@ function Detail({ node, doc, cites, base, takeFocus, toNode, onClose, go, openPa
                 ? <ul className="space-y-1">{drawn.map(finding => <li key={finding.id}><button type="button" className={detailLink} onClick={() => go(canvasKey("finding", finding.id))}>{finding.label.trim() || "Untitled finding"}</button></li>)}</ul>
                 : <p className="text-xs leading-5 text-muted-foreground">No findings captured from this paper yet.</p>}
         </>;
-        actions = paper ? <Button size="sm" onClick={() => openPaper(paper)}><BookOpen aria-hidden className="h-4 w-4" />Open in reader</Button> : null;
+        actions = paper ? <>
+            <Button asChild size="sm"><Link href={`${base}/read/${paper.id}`}><BookOpen aria-hidden className="h-4 w-4" />Read it</Link></Button>
+            <Button size="sm" variant="outline" onClick={() => openPaper(paper)}>Open in reader</Button>
+        </> : null;
     } else {
         const section = doc.manuscript.sections.find(item => item.id === node.ref);
         const blocks = section?.blocks ?? [];

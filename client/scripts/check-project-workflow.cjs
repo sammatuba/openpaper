@@ -61,12 +61,11 @@ const base = process.env.OPENPAPER_BROWSER_BASE || 'http://127.0.0.1:3011';
                 await reading.getByRole('heading',{name:'Start with the papers',exact:true}).waitFor();
                 const top=async locator=>(await locator.boundingBox()).y;
                 assert.ok(await top(reading)<await top(main.locator('#research-session')),'reading sits above the tasks');
-                assert.equal(await reading.locator('[data-papers-to-read="all"]').getByRole('button').count(),papers.length);
+                assert.equal(await reading.locator('[data-papers-to-read="all"]').getByRole('link').count(),papers.length);
                 assert.equal(await main.locator('[data-grounding]').count(),0,'no count without the investigation');
                 assert.equal(await main.locator('[data-task-grounding]').count(),0);
-                await reading.getByRole('button',{name:'Read Incentive study',exact:true}).click();
-                await page.getByRole('button',{name:'Close reader',exact:true}).click();
-                assert.equal(writes.length,0,'opening a paper to read writes nothing and calls no model');
+                assert.match(await reading.getByRole('link',{name:'Read Incentive study',exact:true}).getAttribute('href'),/^\/projects\/research-demo\/read\//,'a paper to read opens on the Read route');
+                assert.equal(writes.length,0,'listing papers to read writes nothing and calls no model');
             }
             const resume=main.getByRole('link',{name:'Latest evidence comparison'});
             assert.equal(await resume.getAttribute('href'),'/projects/research-demo/conversations/recent');

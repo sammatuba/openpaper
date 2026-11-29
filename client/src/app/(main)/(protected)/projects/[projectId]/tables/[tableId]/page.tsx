@@ -69,7 +69,7 @@ export default function DataTablePage() {
 
     if (error || !dataTableResult) {
         return (
-            <div className="flex-1 overflow-y-auto">
+            <div className="relative flex-1 overflow-y-auto">
                 <div className="container mx-auto py-8 px-4 max-w-7xl">
                     <div className="mb-6">
                         <Button
@@ -97,7 +97,7 @@ export default function DataTablePage() {
     }
 
     return (
-        <div className="flex-1 overflow-y-auto">
+        <div className="relative flex-1 overflow-y-auto">
             <div className="container mx-auto max-w-7xl px-4 py-6">
                 <DataTableGenerationView
                     dataTableResult={dataTableResult}

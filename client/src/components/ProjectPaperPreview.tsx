@@ -13,9 +13,11 @@ interface ProjectPaperPreviewProps {
     projectId: string;
     // Optional text to locate in the PDF (e.g. a clicked citation's reference).
     searchTerm?: string | null;
+    // Called with each text selection made in the paper.
+    onTextSelected?: (selection: { text: string; page: number }) => void;
 }
 
-export function ProjectPaperPreview({ paper, projectId, searchTerm }: ProjectPaperPreviewProps) {
+export function ProjectPaperPreview({ paper, projectId, searchTerm, onTextSelected }: ProjectPaperPreviewProps) {
     const router = useRouter();
     const [forkedPaper, setForkedPaper] = useState<PaperItem | null>(null);
     const [isCheckingFork, setIsCheckingFork] = useState(true);
@@ -156,6 +158,7 @@ export function ProjectPaperPreview({ paper, projectId, searchTerm }: ProjectPap
                             renderAnnotations={() => { }}
                             annotations={[]}
                             onRefreshUrl={refreshPdfUrl}
+                            onTextSelected={onTextSelected}
                         />
                     )}
                 </div>

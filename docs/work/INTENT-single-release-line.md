@@ -58,6 +58,16 @@ Nothing in step 5 happens before step 4 is confirmed: until then the release bra
 - After step 4: the running server and client report images built from that commit; `alembic current` is the head; the smoke list of the earlier releases passes on both public hosts.
 - After step 5: `git branch -a` shows `master` and work in progress only; the registry holds the live images and one rollback set.
 
-## Not in this record
+## Done, 2026-11-29
 
-Doing any of the steps.
+Owner instruction that day: "focus on executing the next steps. dont hold back in pushing and no need for backups as im the only user and what i need is usability and until im satisfied with it." Taken as the go for every step, with the backup step skipped.
+
+1. Slice 0 committed on the development branch as `c772fba2`.
+2. `master` fast-forwarded to `c772fba2` and pushed; the development branch pushed with it.
+3. At `c772fba2`: server suite OK, isolated PostgreSQL suites OK. The client build and every browser check had passed on the same tree just before the commit.
+4. Images `client`, `server`, `jobs`, `caddy`, `backup` built in one Cloud Build from `master` with tag `master-c772fba2` (13 min). No backup. Migration job `openpaper-migrate-xhqxb` succeeded (production now at `research_core_01`). `deploy.sh deploy` replaced both services from `deploy/service.*.yaml`; the live service's settings were compared first and matched the file (containers, limits, all 36 server variables). Web revision `openpaper-00024-gzp` serves 100%, with the client, server and caddy digests of the `master-c772fba2` images; jobs revision `openpaper-jobs-00010-dlq`. Smoke: `/api/health` 200 on the public and the internal host, `/`, `/login` and `/projects` 200 on the public host once warm (the first request after the deploy timed out at 60 s while the service started).
+5. Cut: pull requests 4 and 2 closed; branches deleted on origin and locally: `feat/tutor-mode-server`, `feat/tutor-mode-client`, `release/finding-passage-client`, `fix/investigation-dated-papers`, `feat/spatial-workspace`, `feat/native-fold-reader`, `feat/native-investigation-workspace` (its one extra commit was the merge of pull request 3, whose second parent is in `master`), `feat/ai-native-research-core`, `feat/guided-shell`, `feat/cloud-run-personal`, `feat/mcp-project-management`, `feat/mcp-url-import` (origin only). Worktrees `openpaper-hotfix-dates`, `openpaper-tutor-client`, `openpaper-tutor-server` removed; each held only the 2026-11-28 host-name edits, which the main worktree also holds. Left: `master` and `meos/install` (the MEOS tooling branch, contained in `master`).
+
+Not yet done: deleting never-deployed images and revisions older than the rollback set. Kept until the reading-record release is out, so that one rollback set (`master-c772fba2`) remains.
+
+Work goes on `master` directly from here.

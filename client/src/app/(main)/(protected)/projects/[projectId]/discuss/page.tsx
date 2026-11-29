@@ -14,7 +14,7 @@ import { MentionInput } from "@/components/chat/MentionInput";
 import { MentionSelection, EMPTY_MENTION_SELECTION } from "@/components/chat/MentionAutocomplete";
 import { isChatCreditAtLimit, useSubscription } from "@/hooks/useSubscription";
 import { useProjectWorkspace } from "@/components/project/ProjectWorkspaceProvider";
-import { GroundingLine, PapersToRead, useGrounding } from "@/components/project/investigation/ReadingGround";
+import { GroundingLine, PapersToRead, useGrounding, useReadCount } from "@/components/project/investigation/ReadingGround";
 
 const RESEARCH_TASKS = [
     {
@@ -60,6 +60,9 @@ function ProjectPage() {
     const textareaRef = useRef<HTMLTextAreaElement>(null);
     const { subscription } = useSubscription();
     const { ground, known } = useGrounding();
+    const reading = useReadCount();
+    // Papers the reader's own reading does not stand behind: unread with records in, else nothing captured.
+    const behind = reading.known ? { done: reading.read, of: reading.papers } : known ? { done: ground.drawn, of: ground.papers } : null;
     const chatDisabled = isChatCreditAtLimit(subscription);
     const isViewer = project?.role === ProjectRole.Viewer;
     const task = RESEARCH_TASKS.find(item => item.id === taskId);
@@ -137,7 +140,7 @@ function ProjectPage() {
 
     const recent = [...conversations].sort((a, b) => (Date.parse(b.updated_at) || 0) - (Date.parse(a.updated_at) || 0)).slice(0, 3);
 
-    return <div className="flex-1 overflow-y-auto">
+    return <div className="relative flex-1 overflow-y-auto">
         <div className="mx-auto w-full max-w-4xl space-y-7 px-4 py-7 sm:px-6">
             <header>
                 <p className="mb-2 text-xs font-medium text-muted-foreground">Discuss · {papers.length} papers · {conversations.length} discussions</p>
@@ -178,7 +181,7 @@ function ProjectPage() {
                 <div><h2 id="session-heading" className="text-lg font-semibold">After reading, what do you want to work on?</h2>
                     <p className="mt-1 text-sm text-muted-foreground">Choose a task, add a focus if useful, then start a saved discussion.</p>
                     {/* Not a lock: the task still starts. It says whose reading the answer will rest on. */}
-                    {known && ground.drawn < ground.papers && <p data-task-grounding className="mt-1 text-sm text-muted-foreground"><GroundingLine /> {!ground.drawn ? "An answer here rests" : ground.papers - ground.drawn === 1 ? "For the other one, an answer rests" : `For the other ${ground.papers - ground.drawn}, an answer rests`} on the model&apos;s reading, not yours.</p>}</div>
+                    {behind && behind.done < behind.of && <p data-task-grounding className="mt-1 text-sm text-muted-foreground"><GroundingLine /> {!behind.done ? "An answer here rests" : behind.of - behind.done === 1 ? "For the other one, an answer rests" : `For the other ${behind.of - behind.done}, an answer rests`} on the model&apos;s reading, not yours.</p>}</div>
                 <div className="grid gap-3 sm:grid-cols-2">
                     {RESEARCH_TASKS.map(item => <button key={item.id} type="button" aria-pressed={taskId === item.id} disabled={isSubmitting}
                         onClick={() => { setTaskId(item.id); textareaRef.current?.focus({ preventScroll: true }); }}

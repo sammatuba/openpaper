@@ -75,6 +75,8 @@ const sha=text=>createHash('sha256').update(text).digest('hex');
    else if(p===`/api/projects/papers/${projectId}`)body={papers:fixture.sources.map(source=>({id:source.id,title:source.title,authors:[],status:'read',is_owner:true}))};
    else if(p===`/api/projects/conversations/${projectId}`||p==='/api/conversation/everything')body=[];
    else if(p===`/api/projects/invitations/${projectId}/`)body={invitations:[]};
+   // Reading records are covered by check-reading-record; this journey runs on the findings fall-back they leave when unavailable.
+   else if(p===`/api/projects/${projectId}/readings`){status=503;body={detail:'Readings not served in this check'};}
    else if(p===`/api/projects/tables/jobs/${projectId}`)body={jobs:[]};
    else if(p===`/api/projects/artifacts/${projectId}`)body={artifacts:[]};
    else if(['/api/paper/active','/api/projects'].includes(p)||p===`/api/projects/${projectId}/collaborators`||p===`/api/projects/audio/${projectId}`||p===`/api/projects/audio/jobs/${projectId}`)body=[];
@@ -99,7 +101,7 @@ const sha=text=>createHash('sha256').update(text).digest('hex');
    const top=async name=>(await workspace.getByRole('heading',{name,exact:true}).boundingBox()).y;
    assert.ok(await top('Reading')<await top('Claims')&&await top('Claims')<await top('Where it stands'),'Reading, then claims, then position');
    assert.match(await workspace.locator('section[aria-labelledby="reading-heading"] [data-grounding]').innerText(),new RegExp('^No findings captured from the '+(fixture.sources.length===1?'paper':fixture.sources.length+' papers')+' yet\\.$'));
-   assert.equal(await workspace.locator('[data-papers-to-read="uncaptured"]').getByRole('button').count(),Math.min(fixture.sources.length,5),'Papers nothing was captured from are listed');
+   assert.equal(await workspace.locator('[data-papers-to-read="uncaptured"]').getByRole('link').count(),Math.min(fixture.sources.length,5),'Papers nothing was captured from are listed');
    const note=workspace.locator('[data-position-note]');await note.waitFor();
    assert.match(await note.innerText(),/A position comes after reading/);
    assert.equal(await workspace.getByLabel('Provisional answer',{exact:true}).count(),0,'An unread project is not asked what it believes');
@@ -121,16 +123,10 @@ const sha=text=>createHash('sha256').update(text).digest('hex');
   assert.equal(saved.case.question,'Does signaling affect agreement?');const claimId=saved.claims[0].id;
   // A claim was stated before anything was read: allowed, and the guide still asks for the reading first.
   assert.match(await workspace.getByRole('heading',{name:/^Next: /}).innerText(),/read a paper/i,'Guide asks for reading before a finding');
-  const openFromGuide=workspace.getByRole('region',{name:/^Next: /}).getByRole('button',{name:'Open a paper',exact:true});
-  await openFromGuide.click();
-  await page.getByRole('button',{name:'Close reader',exact:true}).waitFor();
-  assert.match(await workspace.getByRole('heading',{name:/^Next: /}).innerText(),/read a paper/i,'An open reader is not reading done');
-  assert.equal(await workspace.getByRole('region',{name:/^Next: /}).getByRole('link',{name:'Capture a finding',exact:true}).getAttribute('href'),'/projects/'+projectId+'/evidence','With a paper open, the way on to Evidence is offered');
-  await page.getByRole('button',{name:'Close reader',exact:true}).click();
-  await openFromGuide.evaluate(el=>new Promise(done=>{const until=performance.now()+1000;const look=()=>el===document.activeElement||performance.now()>until?done():requestAnimationFrame(look);look();}));
-  assert.equal(await openFromGuide.evaluate(element=>element===document.activeElement),true,'Closing the reader returns focus to the button that opened it');
-  assert.equal(await workspace.getByRole('region',{name:/^Next: /}).getByRole('link',{name:'Capture a finding',exact:true}).count(),0);
-  assert.equal(puts,1,'Opening and closing a paper writes nothing');
+  // The guide leads to the Read route, where the paper is read against six questions.
+  assert.match(await workspace.getByRole('region',{name:/^Next: /}).getByRole('link',{name:'Open a paper',exact:true}).getAttribute('href'),new RegExp('^/projects/'+projectId+'/read/'),'The guide opens a paper on the Read route');
+  assert.equal(await workspace.getByRole('region',{name:/^Next: /}).getByRole('link',{name:'All papers',exact:true}).getAttribute('href'),'/projects/'+projectId+'/read');
+  assert.equal(puts,1,'Offering a paper writes nothing');
   await noOverflow('Overview');
   await page.waitForTimeout(400);await page.screenshot({path:path.resolve(__dirname,`../../.meos/artifacts/investigation-workspace/case-${width}.png`),fullPage:true});
   await nav.getByRole('link',{name:'Evidence',exact:true}).click();
@@ -330,7 +326,8 @@ const sha=text=>createHash('sha256').update(text).digest('hex');
   assert.equal(await workspace.getByLabel('Paragraph',{exact:true}).first().inputValue(),'Unsaved paragraph survives a conflict.');
   forceConflict=false;failSave=true;await page.getByRole('button',{name:'Save investigation',exact:true}).click();await page.locator('[role=status]').filter({hasText:/^Save failed$/}).waitFor();
   assert.equal(await workspace.getByLabel('Paragraph',{exact:true}).first().inputValue(),'Unsaved paragraph survives a conflict.');failSave=false;
-  await page.evaluate(()=>{const a=document.createElement('a');a.href='/projects';a.id='leave-project-test';a.textContent='Leave project test';document.body.append(a);});
+  // Fixed, so the test link does not make the document taller than the workspace and scroll it when clicked.
+  await page.evaluate(()=>{const a=document.createElement('a');a.href='/projects';a.id='leave-project-test';a.textContent='Leave project test';a.style.cssText='position:fixed;left:0;top:0;z-index:9999';document.body.append(a);});
   page.once('dialog',dialog=>dialog.dismiss());await page.locator('#leave-project-test').click();assert.match(page.url(),new RegExp('/projects/'+projectId+'/draft'));
   await page.locator("#leave-project-test").evaluate(link => link.remove());
   // Open from the page heading, with the entire main area available for reading.
@@ -353,10 +350,16 @@ const sha=text=>createHash('sha256').update(text).digest('hex');
   // bar's prefetch of the page already open (its Write link, outside the reader). The
   // app-wide analytics beacon batches earlier page views on its own timer and is not the reader's.
   const requested=[];const watch=request=>{const url=new URL(request.url());if(url.origin===new URL(base).origin&&!url.pathname.startsWith('/_next/static/')&&!(url.pathname===new URL(page.url()).pathname&&url.searchParams.has('_rsc')))requested.push(request.method()+' '+request.url());};page.on('request',watch);
+  // The workspace is exactly one window tall: neither the document nor the shell has anything to scroll,
+  // so focus or scrolling into view can never shift the bar off screen (screen-reader labels deep in a
+  // long editor used to sit below the shell).
+  assert.deepEqual(await page.evaluate(()=>{const shell=document.querySelector('.h-svh');return [document.documentElement.scrollHeight<=innerHeight,scrollY,shell.scrollHeight<=shell.clientHeight,shell.scrollTop];}),[true,0,true,0],'The document and the workspace shell do not scroll');
   await launcher.scrollIntoViewIfNeeded();
   const scrollPosition = () => launcher.evaluate(button => {
    const offsets = [];
    for (let node=button.parentElement; node; node=node.parentElement) offsets.push(node.scrollTop);
+   // And where the launcher sits on screen, so a move of anything around it counts too.
+   offsets.push(Math.round(button.getBoundingClientRect().top));
    return offsets;
   });
   const beforeReading = await scrollPosition();

@@ -1825,6 +1825,23 @@ class ProjectInvestigation(Base):
     updated_by = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
 
 
+class ProjectPaperReading(Base):
+    """One reader's reading record of one paper in one project. No row means not started."""
+
+    __tablename__ = "project_paper_reading"
+    __table_args__ = (
+        UniqueConstraint("project_id", "paper_id", "user_id", name="uq_project_paper_reading"),
+        CheckConstraint("status IN ('reading','read') AND revision > 0", name="ck_project_paper_reading"),
+    )
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    project_id = Column(UUID(as_uuid=True), ForeignKey("project.id", ondelete="CASCADE"), nullable=False, index=True)
+    paper_id = Column(UUID(as_uuid=True), ForeignKey("papers.id", ondelete="CASCADE"), nullable=False)
+    user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    status = Column(String(16), nullable=False)
+    record = Column(JSONB, nullable=False)
+    revision = Column(BigInteger, nullable=False)
+
+
 class ProjectDraftRequest(Base):
     __tablename__ = "project_draft_requests"
     __table_args__ = (CheckConstraint("state IN ('pending','running','completed','failed','uncertain')",name="ck_draft_request_state"),)

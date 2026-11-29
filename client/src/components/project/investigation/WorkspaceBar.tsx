@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { AlertTriangle, Check, CircleDot, Compass, Download, FileUp, Loader2, MessagesSquare, MoreHorizontal, Network, PenLine, Scale } from "lucide-react";
+import { AlertTriangle, BookOpen, Check, CircleDot, Compass, Download, FileUp, Loader2, MessagesSquare, MoreHorizontal, Network, PenLine, Scale } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
@@ -19,6 +19,7 @@ import { useCanEdit } from "./shared";
 const DESTINATIONS: { key: string; label: string; path: string; icon: LucideIcon }[] = [
     { key: "canvas", label: "Canvas", path: "", icon: Network },
     { key: "overview", label: "Overview", path: "/overview", icon: Compass },
+    { key: "read", label: "Read", path: "/read", icon: BookOpen },
     { key: "evidence", label: "Evidence", path: "/evidence", icon: Scale },
     { key: "write", label: "Write", path: "/draft", icon: PenLine },
     { key: "discuss", label: "Discuss", path: "/discuss", icon: MessagesSquare },

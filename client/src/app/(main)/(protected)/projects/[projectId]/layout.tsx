@@ -11,6 +11,7 @@ import { ProjectRail } from "@/components/project/ProjectRail";
 import { Deferred } from "@/components/project/Deferred";
 import { InvestigationProvider } from "@/components/project/InvestigationProvider";
 import { WorkspaceBar } from "@/components/project/investigation/WorkspaceBar";
+import { ReadingsProvider } from "@/components/project/reading/ReadingsProvider";
 import PdfUploadTracker from "@/components/PdfUploadTracker";
 
 // The right-slot panels and the add-papers sheet are fetched when first needed,
@@ -53,8 +54,10 @@ function WorkspaceShell({ children }: { children: ReactNode }) {
     }, [ready]);
 
     return (
-        // Full viewport height — the app-shell header hides itself on project routes.
-        <div className="flex h-svh flex-col overflow-hidden">
+        // Full viewport height — the app-shell header hides itself on project routes. Positioned so its
+        // overflow clip also holds absolutely positioned descendants (screen-reader text deep in a long
+        // editor): unclipped, they made the document taller than the window and focus scrolled the page.
+        <div className="relative flex h-svh flex-col overflow-hidden">
             <ProjectHeader />
             <div className="flex min-h-0 flex-1">
                 {!railCollapsed && !denied && (
@@ -98,7 +101,9 @@ export default function ProjectWorkspaceLayout({ children }: { children: ReactNo
 
     return (
         <ProjectWorkspaceProvider projectId={projectId}>
-            <InvestigationProvider key={projectId}><WorkspaceShell>{children}</WorkspaceShell></InvestigationProvider>
+            <InvestigationProvider key={projectId}>
+                <ReadingsProvider key={projectId}><WorkspaceShell>{children}</WorkspaceShell></ReadingsProvider>
+            </InvestigationProvider>
         </ProjectWorkspaceProvider>
     );
 }

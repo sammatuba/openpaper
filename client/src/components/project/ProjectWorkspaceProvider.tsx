@@ -59,6 +59,9 @@ interface ProjectWorkspaceValue {
     activatePaper: (paperId: string) => void;
     closePaper: (paperId: string) => void;
     closeReader: () => void;
+    // The last text the reader selected in the project reader, for a page that can use it.
+    readerSelection: ReaderSelection | null;
+    reportSelection: (selection: ReaderSelection | null) => void;
     // Fetch a fresh presigned file URL and patch it into the papers list.
     refreshPaperUrl: (paperId: string) => Promise<string | null>;
     // Workspace chrome state.
@@ -93,6 +96,12 @@ interface ProjectWorkspaceValue {
     // conversation page. Held in memory only: research text is never written
     // to browser storage.
     pendingDiscussions: { current: Map<string, PendingDiscussion> };
+}
+
+export interface ReaderSelection {
+    paperId: string;
+    text: string;
+    page: number | null;
 }
 
 export interface PendingDiscussion {
@@ -131,6 +140,7 @@ export function ProjectWorkspaceProvider({ projectId, children }: ProjectWorkspa
     const [openPaperIds, setOpenPaperIds] = useState<string[]>([]);
     const [activePaperId, setActivePaperId] = useState<string | null>(null);
     const [readerSearchTerm, setReaderSearchTerm] = useState<string | null>(null);
+    const [readerSelection, reportSelection] = useState<ReaderSelection | null>(null);
     const [crumb, setCrumb] = useState<string | null>(null);
     // Leave room for research work on a first visit. Honor an explicit desktop
     // preference; mobile never starts with a full-screen artifacts overlay.
@@ -385,6 +395,8 @@ export function ProjectWorkspaceProvider({ projectId, children }: ProjectWorkspa
         openPaperIds: shown.openPaperIds,
         activePaperId,
         readerSearchTerm,
+        readerSelection,
+        reportSelection,
         openPaper,
         activatePaper,
         closePaper,
@@ -416,7 +428,7 @@ export function ProjectWorkspaceProvider({ projectId, children }: ProjectWorkspa
         projectId, project, isProjectLoading, projectError, refetchProject,
         papers, isPapersLoading, papersError, refetchPapers, updatePaper,
         conversations, isConversationsLoading, refetchConversations,
-        openPaperIds, activePaperId, readerSearchTerm,
+        openPaperIds, activePaperId, readerSearchTerm, readerSelection,
         openPaper, activatePaper, closePaper, closeReader, refreshPaperUrl,
         crumb, rightPanel, briefSource, leaveBrief, openBrief, toggleBrief, closeBrief, toggleArtifacts, closeArtifacts, collapseArtifacts, railCollapsed, toggleRail,
         addPapersOpen, addPapersInitialView, openAddPapers, hasCollaborators,

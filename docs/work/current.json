@@ -1,16 +1,16 @@
 {
   "intent": "docs/work/INTENT-textfold-reading-space.md",
-  "phase": "Reading-first: slice 0 implemented and verified locally (uncommitted, not deployed); slice 1 intent written. Owner instruction 2026-11-29: one release line",
-  "branch": "feat/spatial-workspace",
+  "phase": "Reading-first: slice 0 live from master (master-c772fba2); slice 1 implemented and verified locally, release from master next",
+  "branch": "master",
   "gcp": {
     "project": "openpaper-sammatuba",
     "number": "1061746501640",
     "region": "asia-southeast1",
     "public_url": "https://openpaper-1061746501640.asia-southeast1.run.app"
   },
-  "next_action": "Owner says go on step 1 of docs/work/INTENT-single-release-line.md (commit reading-first slice 0), and answers the layout question at the end of docs/work/INTENT-reading-record.md. Then: fast-forward master, verify, release from master, cut the other branches and unused images, each on the owner's go; implement slice 1 on the one line.",
+  "next_action": "Finish slice 1: independent review, commit on master, release master (build, migrate project_reading_01, deploy), smoke; then delete never-deployed images and old revisions, keeping one rollback set. Then the owner's signed-in look at Read on a real project; iterate on usability.",
   "blocked_on": [],
-  "updated": "2026-11-29T12:00:00+00:00",
+  "updated": "2026-11-29T16:00:00+00:00",
   "done": [
     "bootstrap (project, billing, APIs, registry, SA, queue, GCS bucket+CORS+HMAC)",
     "Cloud Build 98fc719b: 5 images",
@@ -620,20 +620,18 @@
   "reading_first": {
     "strategy": "docs/work/STRATEGY-reading-first.md",
     "date": "2026-11-29",
-    "status": "Strategy approved by the owner as recommended on 2026-11-29 (A order with grounding, B reader declares read, C slice 0 then 1). Slice 0 implemented and verified locally; uncommitted, not deployed. Slices 1 to 3 not started.",
+    "status": "Slice 0 live since 2026-11-29 (master-c772fba2, openpaper-00024-gzp). Slice 1 implemented and verified locally on master. Slices 2 and 3 not started.",
     "intent": "docs/work/INTENT-reading-first-order.md",
     "verification": "docs/work/VERIFICATION-reading-first-order.md",
     "checks": "test:textfold (10 unit scripts incl. new test-grounding), tsc, lint on 6 changed source files, production build, 9 browser checks at 1440 and 390 px incl. new test:reading-first:browser, git diff --check: all pass on the final code. No server suite, model or production run.",
     "review": "Fresh Claude reviewer agent (same model family as the author; ./meos review not run): accept with findings, none blocking; 2 important and 6 minor. Six fixed, one accepted into the intent, one (discussion scope follows open reader tabs) left as an owner question. Fixes not re-reviewed.",
     "slice_1": {
       "intent": "docs/work/INTENT-reading-record.md",
-      "status": "Intent written 2026-11-29 on the owner's instruction; not implemented",
-      "summary": "Read destination, six fixed questions, per project/paper/reader reading record in a new table project_paper_reading, passages located in the extracted text on a best effort, one finding captured from question 3. No model.",
-      "owner_decisions_open": [
-        "Layout: guide as the page with the paper in the docked reader (recommended), or the paper in the main area",
-        "Commit slice 0 on its own first (recommended): slice 1 edits the same files"
-      ],
-      "migration": "project_reading_01 follows research_core_01 on the one release line; no re-parenting, no port (owner instruction 2026-11-29)"
+      "verification": "docs/work/VERIFICATION-reading-record.md",
+      "status": "Implemented and verified locally 2026-11-29; layout as recommended (guide is the page, paper docked and widened)",
+      "migration": "project_reading_01 after research_core_01",
+      "checks": "See docs/work/VERIFICATION-reading-record.md: server 708 OK; isolated PostgreSQL 222 OK; client unit incl. drafts harness, tsc, lint, build; 10 browser checks at 1440 and 390 (test:flow flaky, 2 of 3 reruns pass)",
+      "review": "Codex round 1 rework, round 2 rework, round 3 out of credits; Claude stand-in rework (1 blocking, 1 important, 2 minor); all fixed, the last fixes not re-reviewed"
     },
     "release_lines": "Read from git 2026-11-29: live server line feat/tutor-mode-server (migrations end at project_investigation_01, no research core; head 6b7416c8 is one commit past the live image d6b10239); live client line release/finding-passage-client (Overview is the project home; no canvas, no study session card). Superseded as practice by single_release_line.",
     "open_questions": [
@@ -661,31 +659,32 @@
     "docs/work/INTENT-reading-first-order.md",
     "docs/work/VERIFICATION-reading-first-order.md",
     "docs/work/INTENT-reading-record.md",
-    "docs/work/INTENT-single-release-line.md"
+    "docs/work/INTENT-single-release-line.md",
+    "docs/work/VERIFICATION-reading-record.md"
   ],
-  "status": "slice 0 verified locally; slice 1 and single-release-line intents awaiting the owner",
+  "status": "slice 0 live; slice 1 verified locally, review and release in progress",
   "blockers": [],
   "single_release_line": {
     "intent": "docs/work/INTENT-single-release-line.md",
     "instruction": "Owner, 2026-11-29: we should have only one release line for cost-efficiency. cut anything else",
-    "line": "master (origin default; 101 commits behind feat/spatial-workspace, 0 ahead, fast-forwardable)",
-    "status": "Intent written; no step taken. No commit, push, deployment or deletion made.",
+    "line": "master",
+    "status": "Steps 1 to 5 done 2026-11-29 except image and revision cleanup (kept until the slice 1 release so one rollback set remains). See the Done section of the intent.",
     "first_release_carries": [
       "research core (migration research_core_01, 17 tables, no new endpoint)",
       "project tutor (server and client)",
       "canvas as project home and the flow changes",
       "reading-first slice 0"
     ],
-    "to_cut_after_release_confirmed": [
-      "branches feat/tutor-mode-server, feat/tutor-mode-client, release/finding-passage-client, fix/investigation-dated-papers",
-      "feature branches already contained in master",
-      "never-deployed images and revisions older than the rollback one, listed from the registry first"
-    ],
-    "needs_owner_go": [
-      "commit slice 0",
-      "fast-forward and push master",
-      "release from master including the research core production migration",
-      "each deletion"
+    "first_release": {
+      "tag": "master-c772fba2",
+      "web_revision": "openpaper-00024-gzp",
+      "jobs_revision": "openpaper-jobs-00010-dlq",
+      "migration": "openpaper-migrate-xhqxb (head research_core_01)",
+      "backup": "skipped on the owner's instruction"
+    },
+    "authorization": "Owner 2026-11-29: focus on executing the next steps. dont hold back in pushing and no need for backups as im the only user and what i need is usability and until im satisfied with it.",
+    "remaining": [
+      "delete never-deployed images and revisions older than the rollback set after the slice 1 release"
     ]
   }
 }

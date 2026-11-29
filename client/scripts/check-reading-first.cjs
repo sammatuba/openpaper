@@ -82,7 +82,6 @@ function fixturePdf() {
             const position = workspace.locator('section[aria-labelledby="position-heading"]');
             const note = workspace.locator('[data-position-note]');
             const answer = workspace.getByLabel('Provisional answer', { exact: true });
-            const closeReader = page.getByRole('button', { name: 'Close reader', exact: true });
             const discussReading = main.locator('section[aria-labelledby="reading-first-heading"]');
             const noOverflow = async label => assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `${label}: no horizontal page overflow at ${width}`);
             const focused = async locator => {
@@ -99,29 +98,18 @@ function fixturePdf() {
             assert.match(await guide.getByRole('heading').innerText(), /^Next: read a paper$/i);
             assert.ok(!(await step('Read a paper').textContent()).includes('(done)'));
             assert.equal(await reading.locator('[data-grounding]').getAttribute('data-grounding'), '0/2');
-            assert.equal(await reading.locator('[data-papers-to-read="uncaptured"]').getByRole('button').count(), 2);
+            assert.equal(await reading.locator('[data-papers-to-read="uncaptured"]').getByRole('link').count(), 2);
             assert.match(await note.innerText(), /A position comes after reading\. No findings captured from the 2 papers yet\./);
             assert.equal(await answer.count(), 0, 'no belief is asked for with nothing read');
             await noOverflow('Unread overview');
             await page.screenshot({ path: path.join(shots, `overview-unread-${width}.png`) });
 
-            // The guide's button opens a paper. An open reader is not reading done: the step and its button stay,
-            // the way on to Evidence is offered beside it, and focus comes back to the button when the reader closes.
-            const fromGuide = guide.getByRole('button', { name: 'Open a paper', exact: true });
-            await fromGuide.click();
-            await closeReader.waitFor();
-            assert.match(await guide.getByRole('heading').innerText(), /^Next: read a paper$/i);
-            assert.equal(await guide.getByRole('link', { name: 'Capture a finding', exact: true }).getAttribute('href'), `/projects/${ID}/evidence`);
-            await closeReader.click();
-            assert.ok(await focused(fromGuide), 'closing the reader returns focus to the button that opened it');
-            assert.equal(await guide.getByRole('link', { name: 'Capture a finding', exact: true }).count(), 0);
-
-            // The note's own button stays where it is, so focus returns to it.
-            const fromNote = note.getByRole('button', { name: 'Open a paper', exact: true });
-            await fromNote.click();
-            await closeReader.waitFor();
-            await closeReader.click();
-            assert.ok(await focused(fromNote), 'closing the reader returns focus to the button in the note');
+            // The guide and the note lead to the Read route: the first paper, with the six questions beside it.
+            // Without reading records (this check serves none) the next paper is the first nothing was captured from.
+            assert.equal(await guide.getByRole('link', { name: 'Open a paper', exact: true }).getAttribute('href'), `/projects/${ID}/read/${P1}`);
+            assert.equal(await guide.getByRole('link', { name: 'All papers', exact: true }).getAttribute('href'), `/projects/${ID}/read`);
+            assert.equal(await note.getByRole('link', { name: 'Open a paper', exact: true }).getAttribute('href'), `/projects/${ID}/read/${P1}`);
+            assert.equal(await reading.locator('[data-reading]').count(), 0, 'no reading count without reading records');
 
             // The fields on request: focus lands in the first, and a field that has been shown stays when it is emptied again.
             await note.getByRole('button', { name: 'Write a position now', exact: true }).click();
@@ -136,7 +124,7 @@ function fixturePdf() {
             // Discuss: the papers come first, and the tasks say whose reading an answer would rest on. Nothing is locked.
             await discuss();
             assert.equal(await discussReading.locator('[data-grounding]').getAttribute('data-grounding'), '0/2');
-            assert.equal(await discussReading.locator('[data-papers-to-read="uncaptured"]').getByRole('button').count(), 2);
+            assert.equal(await discussReading.locator('[data-papers-to-read="uncaptured"]').getByRole('link').count(), 2);
             assert.ok((await discussReading.boundingBox()).y < (await main.locator('#research-session').boundingBox()).y, 'reading sits above the tasks');
             assert.equal((await main.locator('[data-task-grounding]').textContent()).trim(), 'No findings captured from the 2 papers yet. An answer here rests on the model\'s reading, not yours.');
             assert.equal(await main.getByRole('button', { name: 'Start evidence comparison', exact: true }).isEnabled(), true, 'the tasks are not locked');
@@ -178,7 +166,7 @@ function fixturePdf() {
             control.investigation = { ...captured, findings: captured.findings.filter(item => item.id !== F2), relations: captured.relations.filter(item => item.finding_id !== F2) };
             await discuss();
             await discussReading.locator('[data-grounding="1/2"]').waitFor();
-            assert.deepEqual(await discussReading.locator('[data-papers-to-read="uncaptured"]').getByRole('button').evaluateAll(buttons => buttons.map(button => button.getAttribute('aria-label'))), ['Read Incentive study']);
+            assert.deepEqual(await discussReading.locator('[data-papers-to-read="uncaptured"]').getByRole('link').evaluateAll(links => links.map(link => link.getAttribute('aria-label'))), ['Read Incentive study']);
             assert.equal((await main.locator('[data-task-grounding]').textContent()).trim(), 'Findings captured from 1 of 2 papers. For the other one, an answer rests on the model\'s reading, not yours.');
             control.investigation = { ...captured, findings: captured.findings.filter(item => item.id === F4), relations: [] };
             await discuss();
@@ -208,11 +196,9 @@ function fixturePdf() {
             assert.equal(await workspace.getByRole('button', { name: 'Write a position now', exact: true }).count(), 0);
             assert.equal(await answer.getAttribute('readonly'), '');
             assert.equal(await guide.count(), 0);
-            await reading.getByRole('button', { name: 'Read Source dependence study', exact: true }).click();
-            await closeReader.waitFor();
-            await closeReader.click();
+            assert.equal(await reading.getByRole('link', { name: 'Read Source dependence study', exact: true }).getAttribute('href'), `/projects/${ID}/read/${P1}`);
             await discuss();
-            assert.equal(await discussReading.locator('[data-papers-to-read="uncaptured"]').getByRole('button').count(), 2);
+            assert.equal(await discussReading.locator('[data-papers-to-read="uncaptured"]').getByRole('link').count(), 2);
             control.role = 'admin';
 
             // 6. The investigation cannot be loaded: no count is guessed anywhere. Discuss still lists the papers.
@@ -223,7 +209,7 @@ function fixturePdf() {
             assert.equal(await reading.count(), 0);
             assert.equal(await note.count(), 0);
             await discuss();
-            assert.equal(await discussReading.locator('[data-papers-to-read="all"]').getByRole('button').count(), 2);
+            assert.equal(await discussReading.locator('[data-papers-to-read="all"]').getByRole('link').count(), 2);
             assert.equal(await page.locator('[data-grounding]').count(), 0);
             assert.equal(await main.locator('[data-task-grounding]').count(), 0);
             control.investigationStatus = 200;

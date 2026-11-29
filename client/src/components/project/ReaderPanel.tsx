@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect } from "react";
+import { useCallback, useEffect } from "react";
+import { usePathname } from "next/navigation";
 import { FileText, Loader2, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -20,7 +21,10 @@ export function ReaderPanel() {
         closePaper,
         closeReader,
         refreshPaperUrl,
+        projectId,
     } = useProjectWorkspace();
+    // On the Read route the questions are the page and the paper is what is read: it gets the wider side.
+    const reading = (usePathname() ?? "").startsWith(`/projects/${projectId}/read/`);
 
     const openPapers = openPaperIds
         .map((id) => papers.find((p) => p.id === id))
@@ -42,10 +46,13 @@ export function ReaderPanel() {
         // Kept mounted (CSS-hidden) while the artifacts pane has the slot, so
         // PDF scroll position survives switching back.
         <div
+            data-reader-wide={reading || undefined}
             className={cn(
                 "workspace-panel flex-col bg-background",
                 rightPanel === "reader" ? "flex" : "hidden",
-                "fixed inset-0 z-40 md:static md:z-auto md:w-[46%] md:min-w-[420px] md:max-w-[760px] md:shrink-0 md:border-l",
+                reading
+                    ? "fixed inset-0 z-40 md:static md:z-auto md:w-[58%] md:min-w-[420px] md:max-w-[1100px] md:shrink-0 md:border-l"
+                    : "fixed inset-0 z-40 md:static md:z-auto md:w-[46%] md:min-w-[420px] md:max-w-[760px] md:shrink-0 md:border-l",
             )}
         >
             {/* Tabs of open papers */}
@@ -116,8 +123,12 @@ export function ReaderPanel() {
 // Thin wrapper so the viewer re-reads the (lazily patched) paper from context
 // without remounting when only file_url changes.
 function ProjectPaperPreviewPane({ paperId, searchTerm }: { paperId: string; searchTerm: string | null }) {
-    const { projectId, papers } = useProjectWorkspace();
+    const { projectId, papers, reportSelection } = useProjectWorkspace();
     const paper = papers.find((p) => p.id === paperId);
+    const onTextSelected = useCallback(
+        ({ text, page }: { text: string; page: number }) => reportSelection({ paperId, text, page: page || null }),
+        [paperId, reportSelection],
+    );
     if (!paper) return null;
-    return <ProjectPaperPreview paper={paper} projectId={projectId} searchTerm={searchTerm} />;
+    return <ProjectPaperPreview paper={paper} projectId={projectId} searchTerm={searchTerm} onTextSelected={onTextSelected} />;
 }

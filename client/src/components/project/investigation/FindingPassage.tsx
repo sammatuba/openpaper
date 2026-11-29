@@ -19,6 +19,16 @@ export function FindingPassage({ finding }: { finding: Finding }) {
     const { projectId, papers } = useProjectWorkspace();
     const [open, setOpen] = useState(false);
     const source = finding.source;
+    if (source.kind === "unbound" && source.notes?.trim()) {
+        // An unbound finding still says where it came from (a reading record, an import), so it can be bound.
+        const origin = papers.find(paper => paper.id === source.origin_locator);
+        return (
+            <div className="space-y-1 text-xs" data-unbound-source>
+                <p className="text-muted-foreground">Not yet bound to lines of the paper{origin ? <> · from <span className="font-medium text-foreground [overflow-wrap:anywhere]">{origin.title || "Untitled paper"}</span></> : null}</p>
+                <p className="whitespace-pre-wrap leading-5 [overflow-wrap:anywhere]">{source.notes}</p>
+            </div>
+        );
+    }
     if (source.kind === "unbound" || (source.kind === "redacted" && !papers.some(paper => paper.id === source.paper_id))) {
         return <span className="text-xs text-muted-foreground">{source.kind === "redacted" ? "Paper passage unavailable" : "No paper passage attached"}</span>;
     }

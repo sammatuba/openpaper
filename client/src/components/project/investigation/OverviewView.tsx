@@ -16,7 +16,13 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { useProjectWorkspace } from "@/components/project/ProjectWorkspaceProvider";
 import { useInvestigation } from "@/components/project/InvestigationProvider";
 import { FoldedPreview, ProseField, RELATION_KINDS, RelationTag, SectionHeading, ViewFrame, newId, useCanEdit } from "./shared";
-import { GroundingLine, PapersToRead, useGrounding } from "./ReadingGround";
+import { GroundingLine, PapersToRead, useGrounding, useReadCount } from "./ReadingGround";
+
+// The paper to open next: the first not marked read, or, without reading records, the first nothing was captured from.
+function nextToRead<P extends { id: string }>(papers: P[], reading: { known: boolean; unread: string[] }, ground: Parameters<typeof uncaptured>[0], known: boolean): P | undefined {
+    if (reading.known) return papers.find(paper => reading.unread.includes(paper.id)) ?? papers[0];
+    return (known ? uncaptured(ground, papers)[0] : undefined) ?? papers[0];
+}
 
 type CaseKey = Exclude<keyof Investigation["case"], "search_date">;
 
@@ -119,20 +125,23 @@ function ClaimRow({ claim, index, before, after, startOpen, sources }: { claim: 
 // before it is.
 type StepAction = { label: string; href?: string; run?: () => void };
 function NextStep({ focusQuestion, addClaim }: { focusQuestion: () => void; addClaim: () => void }) {
-    const { projectId, papers, isPapersLoading, openAddPapers, openPaper, openPaperIds } = useProjectWorkspace();
+    const { projectId, papers, isPapersLoading, openAddPapers } = useProjectWorkspace();
     const { document: doc } = useInvestigation();
     const { ground, known } = useGrounding();
+    const reading = useReadCount();
     const base = `/projects/${projectId}`;
     const drafted = doc.manuscript.sections.some(section => section.blocks.some(block => block.kind !== "gap"));
-    const toRead = (known ? uncaptured(ground, papers)[0] : undefined) ?? papers[0];
+    const toRead = nextToRead(papers, reading, ground, known);
+    // With reading records in, a paper is read when the reader says so; without them, slice 0's rule stands.
+    const readOne = reading.known ? reading.read > 0 : known && ground.drawn > 0;
     const steps: { label: string; done: boolean; detail: string; action: StepAction; then?: StepAction }[] = [
         { label: "State the question", done: !!doc.case.question.trim(), detail: "Start with the disputed question this project should resolve.", action: { label: "Write the question", run: focusQuestion } },
         { label: "Add a paper", done: papers.length > 0 || isPapersLoading, detail: "Add the closest related work and the papers whose findings conflict.", action: { label: "Add papers", run: () => openAddPapers() } },
         {
-            label: "Read a paper", done: (known && ground.drawn > 0) || (isPapersLoading && !papers.length),
-            detail: "Open a paper and read it with the question beside you, before you record a finding or state a claim.",
-            action: { label: "Open a paper", run: () => toRead && openPaper(toRead) },
-            then: openPaperIds.length ? { label: "Capture a finding", href: `${base}/evidence` } : undefined,
+            label: "Read a paper", done: readOne || (isPapersLoading && !papers.length),
+            detail: "Open a paper in Read and answer six questions about it, with the research question beside you, before you record a finding or state a claim.",
+            action: { label: "Open a paper", href: toRead ? `${base}/read/${toRead.id}` : `${base}/read` },
+            then: { label: "All papers", href: `${base}/read` },
         },
         { label: "Capture a finding", done: doc.findings.length > 0, detail: "Select an exact passage and record what the source observed, separately from how you read it.", action: { label: "Go to Evidence", href: `${base}/evidence` } },
         doc.claims.length
@@ -173,9 +182,10 @@ function NextStep({ focusQuestion, addClaim }: { focusQuestion: () => void; addC
 }
 
 export function OverviewView() {
-    const { project, papers, isPapersLoading, isProjectLoading, projectError, openPaper, openAddPapers } = useProjectWorkspace();
+    const { project, papers, isPapersLoading, isProjectLoading, projectError, openAddPapers } = useProjectWorkspace();
     const { document: doc, update, status, loaded } = useInvestigation();
     const { ground, known } = useGrounding();
+    const reading = useReadCount();
     const canEdit = useCanEdit();
     const params = useSearchParams();
     const linkedClaim = params.get("claim");
@@ -232,12 +242,14 @@ export function OverviewView() {
     const caseIsEmpty = !Object.entries(doc.case).some(([key, value]) => key !== "search_date" && typeof value === "string" && value.trim());
     const activeFindings = doc.findings.filter(finding => !finding.archived).length;
     const nothingCaptured = known && !ground.drawn;
-    // An editor with nothing captured and no position written is told to read first; the fields are one button away.
-    const readFirst = canEdit && nothingCaptured && positionEmpty && !positionAsked;
+    // Nothing read and nothing captured: with reading records, both must be empty; without, findings decide.
+    const nothingRead = reading.known ? reading.read === 0 && !(known && ground.drawn) : nothingCaptured;
+    // An editor with nothing read and no position written is told to read first; the fields are one button away.
+    const readFirst = canEdit && nothingRead && positionEmpty && !positionAsked;
     // The investigation is in and the paper list is still on its way: whether to ask is not known yet,
     // so neither the note nor empty fields are shown, and nothing is swapped under the cursor when it arrives.
     const undecided = canEdit && loaded && !known && isPapersLoading && positionEmpty && !positionAsked;
-    const toRead = uncaptured(ground, papers)[0] ?? papers[0];
+    const toRead = nextToRead(papers, reading, ground, known);
 
     return (
         <ViewFrame>
@@ -287,10 +299,10 @@ export function OverviewView() {
                     {readFirst ? (
                         // Nothing captured and nothing written: the fields would ask for a belief with no reading behind it.
                         <div data-position-note className="rounded-xl bg-muted/40 p-4">
-                            <p className="text-sm leading-6">A position comes after reading. {groundingLine(ground)}.</p>
+                            <p className="text-sm leading-6">A position comes after reading. {reading.known ? <GroundingLine /> : <>{groundingLine(ground)}.</>}</p>
                             <div className="mt-3 flex flex-wrap gap-2">
                                 {toRead
-                                    ? <Button variant="outline" size="sm" onClick={() => openPaper(toRead)}><BookOpen aria-hidden className="h-4 w-4" />Open a paper</Button>
+                                    ? <Button asChild variant="outline" size="sm"><Link href={`/projects/${project.id}/read/${toRead.id}`}><BookOpen aria-hidden className="h-4 w-4" />Open a paper</Link></Button>
                                     : <Button variant="outline" size="sm" onClick={() => openAddPapers()}><Plus aria-hidden className="h-4 w-4" />Add papers</Button>}
                                 <Button variant="ghost" size="sm" onClick={() => { focusPosition.current = true; setPositionAsked(true); }}>Write a position now</Button>
                             </div>
