@@ -76,6 +76,10 @@ Round 3: the Codex review ran out of credits before a verdict (`.meos/reviews/20
 
 The fixes after round 3 are not re-reviewed.
 
+## Release
+
+Committed on `master` as `9fb3c91c` and pushed. Images `master-9fb3c91c` (Cloud Build `ad167ac0`, 14 min); migration `openpaper-migrate-9nmwx` to `project_reading_01`; web revision `openpaper-00025-hgg` at 100% with the client, server and caddy digests of that build; jobs `openpaper-jobs-00011-8j2`. Public `/`, `/api/health`, `/login` 200; `/api/projects/{id}/readings` 401 without a session. Rollback: `openpaper-00024-gzp` (`master-c772fba2`); the migration only adds a table. Not exercised: a signed-in session in production.
+
 ## Known and left
 
 - Reading state is the signed-in reader's own; nothing shows one member's record to another (single author for now).

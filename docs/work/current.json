@@ -1,6 +1,6 @@
 {
   "intent": "docs/work/INTENT-textfold-reading-space.md",
-  "phase": "Reading-first: slice 0 live from master (master-c772fba2); slice 1 implemented and verified locally, release from master next",
+  "phase": "Reading-first slices 0 and 1 live from master (master-9fb3c91c); awaiting the owner's signed-in look",
   "branch": "master",
   "gcp": {
     "project": "openpaper-sammatuba",
@@ -8,9 +8,9 @@
     "region": "asia-southeast1",
     "public_url": "https://openpaper-1061746501640.asia-southeast1.run.app"
   },
-  "next_action": "Finish slice 1: independent review, commit on master, release master (build, migrate project_reading_01, deploy), smoke; then delete never-deployed images and old revisions, keeping one rollback set. Then the owner's signed-in look at Read on a real project; iterate on usability.",
+  "next_action": "Owner opens Read on a real project (e.g. TARA) signed in and says what to change; iterate on usability. Then slice 2 (reading companion, needs a real-model run) when asked.",
   "blocked_on": [],
-  "updated": "2026-11-29T16:00:00+00:00",
+  "updated": "2026-11-29T21:00:00+00:00",
   "done": [
     "bootstrap (project, billing, APIs, registry, SA, queue, GCS bucket+CORS+HMAC)",
     "Cloud Build 98fc719b: 5 images",
@@ -620,7 +620,7 @@
   "reading_first": {
     "strategy": "docs/work/STRATEGY-reading-first.md",
     "date": "2026-11-29",
-    "status": "Slice 0 live since 2026-11-29 (master-c772fba2, openpaper-00024-gzp). Slice 1 implemented and verified locally on master. Slices 2 and 3 not started.",
+    "status": "Slices 0 and 1 live (master-9fb3c91c, openpaper-00025-hgg). Slices 2 and 3 not started.",
     "intent": "docs/work/INTENT-reading-first-order.md",
     "verification": "docs/work/VERIFICATION-reading-first-order.md",
     "checks": "test:textfold (10 unit scripts incl. new test-grounding), tsc, lint on 6 changed source files, production build, 9 browser checks at 1440 and 390 px incl. new test:reading-first:browser, git diff --check: all pass on the final code. No server suite, model or production run.",
@@ -628,7 +628,7 @@
     "slice_1": {
       "intent": "docs/work/INTENT-reading-record.md",
       "verification": "docs/work/VERIFICATION-reading-record.md",
-      "status": "Implemented and verified locally 2026-11-29; layout as recommended (guide is the page, paper docked and widened)",
+      "status": "Live 2026-11-29: master 9fb3c91c, openpaper-00025-hgg, migration openpaper-migrate-9nmwx",
       "migration": "project_reading_01 after research_core_01",
       "checks": "See docs/work/VERIFICATION-reading-record.md: server 708 OK; isolated PostgreSQL 222 OK; client unit incl. drafts harness, tsc, lint, build; 10 browser checks at 1440 and 390 (test:flow flaky, 2 of 3 reruns pass)",
       "review": "Codex round 1 rework, round 2 rework, round 3 out of credits; Claude stand-in rework (1 blocking, 1 important, 2 minor); all fixed, the last fixes not re-reviewed"
@@ -662,13 +662,13 @@
     "docs/work/INTENT-single-release-line.md",
     "docs/work/VERIFICATION-reading-record.md"
   ],
-  "status": "slice 0 live; slice 1 verified locally, review and release in progress",
+  "status": "slice 1 live; registry and revisions cut to the live and rollback sets",
   "blockers": [],
   "single_release_line": {
     "intent": "docs/work/INTENT-single-release-line.md",
     "instruction": "Owner, 2026-11-29: we should have only one release line for cost-efficiency. cut anything else",
     "line": "master",
-    "status": "Steps 1 to 5 done 2026-11-29 except image and revision cleanup (kept until the slice 1 release so one rollback set remains). See the Done section of the intent.",
+    "status": "Done 2026-11-29: one line (master), two releases from it, old branches, worktrees, images and revisions cut",
     "first_release_carries": [
       "research core (migration research_core_01, 17 tables, no new endpoint)",
       "project tutor (server and client)",
@@ -684,7 +684,15 @@
     },
     "authorization": "Owner 2026-11-29: focus on executing the next steps. dont hold back in pushing and no need for backups as im the only user and what i need is usability and until im satisfied with it.",
     "remaining": [
-      "delete never-deployed images and revisions older than the rollback set after the slice 1 release"
-    ]
+      "read the registry size again once Artifact Registry has recomputed it"
+    ],
+    "second_release": {
+      "commit": "9fb3c91c",
+      "tag": "master-9fb3c91c",
+      "web_revision": "openpaper-00025-hgg",
+      "jobs_revision": "openpaper-jobs-00011-8j2",
+      "migration": "openpaper-migrate-9nmwx (head project_reading_01)"
+    },
+    "rollback": "openpaper-00024-gzp / master-c772fba2"
   }
 }
