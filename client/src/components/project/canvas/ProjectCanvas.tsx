@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { RefObject } from "react";
-import { ArrowRight, BookOpen, CheckCircle2, FileText, Map as MapIcon, PenLine, X } from "lucide-react";
+import { ArrowRight, BookOpen, CheckCircle2, FileText, Link2, Map as MapIcon, PenLine, X } from "lucide-react";
 import { readingLine } from "@/lib/reading";
 import type { ReadingStatus } from "@/lib/reading";
 import { useReadings } from "@/components/project/reading/ReadingsProvider";
@@ -22,9 +22,7 @@ import { useProjectWorkspace } from "@/components/project/ProjectWorkspaceProvid
 import { useInvestigation } from "@/components/project/InvestigationProvider";
 import { EmptyState, RELATIONS, RELATION_KINDS, RelationTag, useCanEdit } from "@/components/project/investigation/shared";
 
-// The project's home: the whole investigation on one surface. The canvas reads
-// the document in memory and never writes it; reading and editing happen in the
-// views and panels its nodes lead to.
+import { ConnectionDialog, NewCanvasClaim } from "./BoardEditors";
 
 // Where the camera was and what was selected, per project, for the signed-in session only: the next
 // user of this tab starts with their own view. Numbers and ids: no research text is kept here.
@@ -46,7 +44,7 @@ const ATTRIBUTES = { "data-project-canvas": "true" } as const;
 const NODE_STYLE: Record<CanvasNode["kind"], string> = {
     question: "items-start border-blue-600 bg-blue-600 py-2.5 text-sm font-semibold leading-snug text-white dark:border-blue-500 dark:bg-blue-500",
     claim: "flex-col items-stretch justify-center gap-1 border-blue-200 bg-blue-50 text-xs font-medium leading-[1.35] text-blue-950 hover:border-blue-400 dark:border-blue-800 dark:bg-blue-950 dark:text-blue-100 dark:hover:border-blue-600",
-    finding: "border-emerald-300 bg-emerald-50 text-xs font-medium leading-[1.35] text-emerald-950 hover:border-emerald-500 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-100",
+    finding: "flex-col items-stretch justify-center gap-0.5 border-emerald-300 bg-emerald-50 text-xs font-medium leading-[1.35] text-emerald-950 hover:border-emerald-500 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-100",
     paper: "border-border bg-card text-xs leading-[1.35] text-card-foreground hover:border-blue-400 dark:hover:border-blue-600",
     section: "border-dashed border-slate-300 bg-background text-xs font-medium text-foreground hover:border-blue-400 dark:border-slate-600 dark:hover:border-blue-600",
 };
@@ -120,6 +118,17 @@ export function ProjectCanvas() {
     const drawable = (loaded || !!kept) && !(isPapersLoading && !papers.length);
     const selected = selectedKey && drawable ? byKey.get(selectedKey) : undefined;
 
+    const [connection, setConnection] = useState<{ from: string; to?: string } | null>(null);
+    const from = loaded && canEdit && connection ? byKey.get(connection.from) : undefined;
+    const to = from && connection?.to ? byKey.get(connection.to) : undefined;
+    const targetKind = from?.kind === "claim" ? "finding" : "claim";
+    const claimRef = from?.kind === "claim" ? from.ref : to?.ref;
+    const findingRef = from?.kind === "finding" ? from.ref : to?.ref;
+    const claim = to && doc.claims.find(item => item.id === claimRef && !item.archived);
+    const finding = to && doc.findings.find(item => item.id === findingRef && !item.archived);
+    const source = finding?.source;
+    const paper = source?.kind === "anchored" ? papers.find(item => item.id === source.paper_id) : undefined;
+
     const surface = useRef<SurfaceHandle>(null);
     // Set when the selection was made from the keyboard or from the detail: focus then goes to the detail,
     // so its actions are the next thing reached, not the hundreds of nodes after the selected one.
@@ -133,6 +142,26 @@ export function ProjectCanvas() {
         keepView(session, projectId, { selected: key });
     }, [projectId, session]);
     const focusNode = (key: string) => window.document.querySelector<HTMLElement>(`[data-project-canvas] [data-map-key="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });
+    const pickNode = useCallback((key: string | null) => {
+        if (key) setConnection(previous => previous ? { from: previous.from, to: key } : null);
+    }, []);
+    const pendingFocus = useRef<string | null>(null);
+    useEffect(() => {
+        const key = pendingFocus.current;
+        if (!key || !byKey.has(key)) return;
+        pendingFocus.current = null;
+        focusNode(key);
+        surface.current?.show(byKey.get(key)!);
+    }, [byKey, connection]);
+    const newClaim = loaded && canEdit && <NewCanvasClaim onCreate={id => {
+        const key = canvasKey("claim", id);
+        pendingFocus.current = key;
+        select(key);
+    }} />;
+    const cancelConnection = () => {
+        pendingFocus.current = from?.key ?? null;
+        setConnection(null);
+    };
     // A selection whose node is gone (archived, removed) clears.
     useEffect(() => {
         if (drawable && selectedKey && !byKey.has(selectedKey)) {
@@ -171,6 +200,7 @@ export function ProjectCanvas() {
                     <p>The canvas draws the question, the claims, the findings linked to them, the papers they come from and the draft. It fills in as you work.</p>
                     <div className="flex flex-wrap gap-2">
                         <Button asChild size="sm"><Link href={`${base}/overview`}>Start with the question<ArrowRight aria-hidden className="h-4 w-4" /></Link></Button>
+                        {newClaim}
                         {canEdit && <Button variant="outline" size="sm" onClick={() => openAddPapers()}>Add papers</Button>}
                     </div>
                 </EmptyState>
@@ -179,6 +209,8 @@ export function ProjectCanvas() {
         );
     }
 
+    const partnerKind = selected?.kind === "claim" ? "finding" : selected?.kind === "finding" ? "claim" : null;
+    const firstPartner = loaded && canEdit && partnerKind ? layout.nodes.find(node => node.kind === partnerKind) : undefined;
     const count = (kind: CanvasNode["kind"]) => layout.nodes.reduce((sum, node) => sum + (node.kind === kind ? 1 : 0), 0);
     // How much reading stands behind the map: papers that findings were captured from.
     const drawnPapers = layout.nodes.reduce((sum, node) => sum + (node.kind === "paper" && node.captured ? 1 : 0), 0);
@@ -186,38 +218,58 @@ export function ProjectCanvas() {
     const readPapers = layout.nodes.reduce((sum, node) => sum + (node.kind === "paper" && readings.byPaper.get(node.ref)?.status === "read" ? 1 : 0), 0);
 
     return (
-        <section aria-label="Project canvas" className="flex min-h-0 flex-1 flex-col">
+        <section aria-label="Project canvas" className="flex min-h-0 flex-1 flex-col" onKeyDown={event => {
+            if (from && !to && event.key === "Escape") { event.preventDefault(); cancelConnection(); }
+        }}>
             {heading}
+            {from && <div className="flex shrink-0 items-center gap-3 border-b bg-blue-50 px-3 py-2 text-blue-950 dark:bg-blue-950 dark:text-blue-100">
+                <Link2 aria-hidden className="h-4 w-4 shrink-0" />
+                <div role="status" className="min-w-0 flex-1">
+                    <p className="text-sm font-medium">Pick a {targetKind} on the canvas</p>
+                    <p className="truncate text-xs">{from.label}</p>
+                </div>
+                <Button size="sm" variant="outline" onClick={cancelConnection}>Cancel</Button>
+            </div>}
             <Surface
                 handle={surface}
                 width={layout.width}
                 height={layout.height}
                 nodes={layout.nodes}
                 revealed={selected}
+                navigable={from ? node => byKey.get(node.key)?.kind === targetKind : undefined}
                 initial={viewOf(session, projectId)?.camera}
                 onLeave={camera => keepView(session, projectId, { camera })}
                 fitLabel="Fit canvas to view"
                 attributes={ATTRIBUTES}
-                className="min-h-0 flex-1"
-                toolbar={<p className="mr-auto min-w-0 truncate px-1 text-xs text-muted-foreground">{plural(count("claim"), "claim")} · {plural(count("finding"), "finding")} · {plural(count("paper"), "paper")}{count("paper") > 0 && readings.loaded && <span data-canvas-reading={`${readPapers}/${count("paper")}`}>, {readPapers} read</span>}{count("paper") > 0 && <span data-canvas-grounding={`${drawnPapers}/${count("paper")}`}>, {drawnPapers} with findings</span>} · {plural(count("section"), "draft section")}{stale && <> · {stale}</>}</p>}
+                className="min-h-0 flex-1 [&_[data-map-viewport]]:bg-[radial-gradient(var(--border)_1px,transparent_1px)] [&_[data-map-viewport]]:[background-size:16px_16px]"
+                toolbar={<><p className="mr-auto min-w-0 truncate px-1 text-xs text-muted-foreground">{plural(count("claim"), "claim")} · {plural(count("finding"), "finding")} · {plural(count("paper"), "paper")}{count("paper") > 0 && readings.loaded && <span data-canvas-reading={`${readPapers}/${count("paper")}`}>, {readPapers} read</span>}{count("paper") > 0 && <span data-canvas-grounding={`${drawnPapers}/${count("paper")}`}>, {drawnPapers} with findings</span>} · {plural(count("section"), "draft section")}{stale && <> · {stale}</>}</p>{!from && newClaim}</>}
             >
                 <CanvasEdges edges={layout.edges} drafts={drafts} width={layout.width} height={layout.height} selectedKey={selected?.key ?? ""} />
-                {layout.nodes.map(node => <Node key={node.key} node={node} selected={node.key === selected?.key} onSelect={select} reading={node.kind === "paper" && readings.loaded ? (readings.byPaper.get(node.ref)?.status ?? "not_started") : undefined} />)}
+                {layout.nodes.map(node => <Node key={node.key} node={node} selected={node.key === selected?.key} onSelect={from ? pickNode : select} picking={!!from} eligible={!from || node.kind === targetKind} reading={node.kind === "paper" && readings.loaded ? (readings.byPaper.get(node.ref)?.status ?? "not_started") : undefined} />)}
             </Surface>
-            {selected && <Detail node={selected} doc={doc} cites={layout.cites.get(selected.key)?.size ?? 0} base={base} takeFocus={toDetail} toNode={() => focusNode(selected.key)} onClose={() => { focusNode(selected.key); select(null); }} go={go} openPaper={openPaper} />}
+            {claim && finding && <ConnectionDialog key={claim.id + finding.id} claim={claim} finding={finding}
+                paperTitle={paper ? paper.title || "Untitled paper" : undefined}
+                restoreFocus={() => focusNode(from!.key)}
+                onFinish={cancelConnection} />}
+            {selected && !from && <Detail node={selected} doc={doc} cites={layout.cites.get(selected.key)?.size ?? 0} base={base}
+                startConnection={firstPartner && selected ? () => {
+                    pendingFocus.current = firstPartner.key;
+                    setConnection({ from: selected.key });
+                } : undefined} takeFocus={toDetail} toNode={() => focusNode(selected.key)} onClose={() => { focusNode(selected.key); select(null); }} go={go} openPaper={openPaper} />}
         </section>
     );
 }
 
 // Selecting changes two nodes; the rest keep what they rendered.
 const READING_WORDS: Record<ReadingStatus, string> = { not_started: "not read", reading: "reading", read: "read" };
-const Node = memo(function Node({ node, selected, onSelect, reading }: { node: CanvasNode; selected: boolean; onSelect: (key: string | null, focusDetail?: boolean) => void; reading?: ReadingStatus }) {
+const Node = memo(function Node({ node, selected, onSelect, picking, eligible, reading }: { picking: boolean; eligible: boolean; node: CanvasNode; selected: boolean; onSelect: (key: string | null, focusDetail?: boolean) => void; reading?: ReadingStatus }) {
     return (
         <button
             type="button"
             data-map-node={node.kind}
             data-map-key={node.key}
-            className={nodeClass(node.kind, selected, node.captured === 0)}
+            disabled={!eligible}
+            className={cn(nodeClass(node.kind, selected, node.captured === 0), picking && (eligible ? "cursor-crosshair border-dashed border-current" : !selected && "opacity-40"))}
             style={{ left: node.x, top: node.y, width: node.w, height: node.h }}
             aria-pressed={selected}
             data-captured={node.captured ?? undefined}
@@ -226,6 +278,7 @@ const Node = memo(function Node({ node, selected, onSelect, reading }: { node: C
             // A click with no pointer behind it came from the keyboard (Enter or Space).
             onClick={event => onSelect(selected ? null : node.key, event.detail === 0)}
         >
+            {(node.kind === "claim" || node.kind === "finding") && <span aria-hidden className="text-[10px] font-semibold leading-none tracking-wide opacity-70">{node.name}</span>}
             {node.kind === "paper" && (reading === "read"
                 ? <CheckCircle2 aria-hidden className="h-3.5 w-3.5 shrink-0 text-green-700 dark:text-green-400" />
                 : <FileText aria-hidden className={cn("h-3.5 w-3.5 shrink-0", reading === "reading" ? "text-blue-600" : "text-muted-foreground")} />)}
@@ -253,12 +306,13 @@ function CanvasEdges({ edges, drafts, width, height, selectedKey }: { edges: Can
 const detailLink = "rounded-sm text-left text-sm leading-6 underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-ring";
 
 // What the selected node says, and where to read or edit it.
-function Detail({ node, doc, cites, base, takeFocus, toNode, onClose, go, openPaper }: {
+function Detail({ node, doc, cites, base, startConnection, takeFocus, toNode, onClose, go, openPaper }: {
     node: CanvasNode;
     doc: Investigation;
     /** Sections only: how many shown claims and findings it cites. */
     cites: number;
     base: string;
+    startConnection?: () => void;
     /** True when this selection should move focus into the detail. */
     takeFocus: RefObject<boolean>;
     /** Returns focus to the selected node, leaving the detail open. */
@@ -301,9 +355,11 @@ function Detail({ node, doc, cites, base, takeFocus, toNode, onClose, go, openPa
             {relations.length > 0 && (
                 <ul className="space-y-1">
                     {relations.map(relation => (
-                        <li key={relation.id} className="flex items-baseline gap-2">
+                        <li key={relation.id}><div className="flex items-baseline gap-2">
                             <RelationTag relation={relation.relation} className="shrink-0" />
                             <button type="button" className={detailLink} onClick={() => go(canvasKey("finding", relation.finding_id))}>{doc.findings.find(finding => finding.id === relation.finding_id)?.label.trim() || "Untitled finding"}</button>
+                        </div>
+                            {relation.rationale && <p className="text-xs leading-5 text-muted-foreground [overflow-wrap:anywhere]">{relation.rationale}</p>}
                         </li>
                     ))}
                 </ul>
@@ -326,9 +382,11 @@ function Detail({ node, doc, cites, base, takeFocus, toNode, onClose, go, openPa
             {relations.length > 0 && (
                 <ul className="space-y-1">
                     {relations.map(relation => (
-                        <li key={relation.id} className="flex items-baseline gap-2">
+                        <li key={relation.id}><div className="flex items-baseline gap-2">
                             <RelationTag relation={relation.relation} className="shrink-0" />
                             <button type="button" className={detailLink} onClick={() => go(canvasKey("claim", relation.claim_id))}>{doc.claims.find(claim => claim.id === relation.claim_id)?.statement.trim() || "Untitled claim"}</button>
+                        </div>
+                            {relation.rationale && <p className="text-xs leading-5 text-muted-foreground [overflow-wrap:anywhere]">{relation.rationale}</p>}
                         </li>
                     ))}
                 </ul>
@@ -384,7 +442,7 @@ function Detail({ node, doc, cites, base, takeFocus, toNode, onClose, go, openPa
                 <div className="min-w-0 flex-1 space-y-2">
                     <h2 className="text-xs font-medium text-muted-foreground">{title}</h2>
                     {body}
-                    {actions && <div className="flex flex-wrap gap-2 pt-1">{actions}</div>}
+                    {actions && <div className="flex flex-wrap gap-2 pt-1">{startConnection && <Button size="sm" onClick={startConnection}><Link2 aria-hidden className="h-4 w-4" />{node.kind === "claim" ? "Connect a finding" : "Connect to a claim"}</Button>}{actions}</div>}
                 </div>
                 <Button variant="ghost" size="icon" className="h-7 w-7 shrink-0" aria-label="Close detail" onClick={onClose}><X className="h-4 w-4" /></Button>
             </div>

@@ -83,7 +83,7 @@ function fixturePdf() {
                 if (url === '/api/auth/me') body = { success: true, user: { id: control.user, name: 'Researcher', email: 'local@example.org', is_active: true, is_blocked: false } };
                 else if (url === '/api/subscription/usage') body = { limits: { knowledge_base_size: 100, paper_uploads: 100, chat_credits_weekly: 100, projects: 10 }, usage: { knowledge_base_size: 0, paper_uploads: 0, chat_credits_used: 0, projects: 1 } };
                 else if (url === '/api/projects') body = [project];
-                else if (url === `/api/projects/${ID}`) { status = control.projectStatus; control.projectLog.push(status); body = status === 200 ? project : { message: 'Synthetic failure' }; }
+                else if (url === `/api/projects/${ID}`) { status = control.projectStatus; control.projectLog.push(status); body = status === 200 ? { ...project, role: control.role || project.role } : { message: 'Synthetic failure' }; }
                 else if (url === `/api/projects/papers/${ID}`) { status = control.papersStatus; body = status === 200 ? { papers: control.papers } : { message: 'Synthetic failure' }; }
                 else if (url.endsWith('/file-url')) body = { file_url: `${base}/synthetic-fixture.pdf` };
                 else if (url === `/api/projects/${ID}/investigation` && request.method() === 'PUT') {
@@ -139,6 +139,60 @@ function fixturePdf() {
             };
             const active = () => page.evaluate(() => (document.activeElement?.getAttribute('aria-label') || document.activeElement?.textContent || '').trim());
             const ALL = { question: 1, claim: 2 + MORE, finding: 4 + MORE, paper: 2, section: 1 + T.length };
+
+            // A long research question must leave its claim editor and submit button reachable on phones.
+            control.investigation = { ...full, case: { ...full.case, question: 'Question '.repeat(2000) } };
+            // Author one competing claim and connect the same finding in both directions.
+            await page.goto(home);
+            await page.getByRole('button', { name: 'New claim' }).click();
+            const dialog = page.getByRole('dialog');
+            const statement = 'Independent observations may explain the effect';
+            await dialog.getByLabel('Claim statement').fill(statement);
+            await dialog.getByRole('button', { name: 'Add to canvas' }).click();
+            await detail.getByText(statement, { exact: true }).waitFor();
+            await pause(300);
+            assert.ok(await focused(canvas.getByRole('button', { name: new RegExp(statement) })), 'new claim owns focus when its dialog closes');
+            await detail.getByRole('button', { name: 'Connect a finding' }).click();
+            assert.equal(await node('paper', P1).isDisabled(), true);
+            await node('finding', F1).press('Enter');
+            await dialog.locator('summary').click();
+            assert.equal(await dialog.locator('blockquote').innerText(), full.findings.find(f => f.id === F1).source.quote);
+            assert.equal(await dialog.getByRole('button', { name: 'Add connection' }).isDisabled(), true);
+            await dialog.getByRole('button', { name: 'Qualifies', exact: true }).click();
+            const reason = 'Repeated observations share a source.';
+            await dialog.getByLabel('Reasoning').fill(reason);
+            await noOverflow('Connect evidence');
+            await page.screenshot({ path: path.join(shots, `connect-evidence-${width}.png`) });
+            await dialog.getByRole('button', { name: 'Add connection' }).click();
+            await detail.getByText(reason).waitFor();
+            assert.equal((await edgesFor('qualifies')), 1);
+            assert.equal(control.puts.length, 0, 'authorship stays in the project draft until Save');
+            await page.getByRole('button', { name: 'Save investigation' }).click();
+            await page.getByRole('status').filter({ hasText: 'Saved' }).first().waitFor();
+            const claimId = control.investigation.claims.find(c => c.statement === statement).id;
+            assert.ok(control.investigation.relations.some(r => r.claim_id === claimId && r.finding_id === F1 && r.relation === 'qualifies' && r.rationale === reason));
+            await page.reload();
+            await press(node('finding', F1));
+            await detail.getByRole('button', { name: 'Connect to a claim' }).click();
+            await press(node('claim', claimId));
+            assert.equal(await dialog.getByRole('button', { name: 'Qualifies (linked)' }).isDisabled(), true);
+            await dialog.getByRole('button', { name: 'Challenges', exact: true }).click();
+            await dialog.getByRole('button', { name: 'Cancel' }).click();
+            await dialog.waitFor({ state: 'detached' });
+            assert.equal(await edgesFor('challenges'), 1, 'cancel leaves the board intact');
+            await detail.getByRole('button', { name: 'Connect to a claim' }).click();
+            await page.keyboard.press('Escape');
+            assert.ok(await focused(node('finding', F1)), 'Escape restores the first endpoint');
+            control.role = 'viewer';
+            await page.reload();
+            await press(node('claim', claimId));
+            await detail.getByText(reason).waitFor();
+            assert.equal(await page.getByRole('button', { name: 'New claim' }).count(), 0);
+            assert.equal(await detail.getByRole('button', { name: 'Connect a finding' }).count(), 0);
+            control.role = 'admin';
+            control.puts.length = 0;
+            control.investigation = full;
+            function edgesFor(kind) { return canvas.locator(`path[data-edge="${kind}"]`).count(); }
 
             // 1. The home page is the canvas, drawn from the investigation and the papers.
             await page.goto(home);
