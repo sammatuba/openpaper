@@ -79,6 +79,7 @@ interface SidePanelContentProps {
     handleCitationClick: (key: string, messageIndex: number) => void;
     userMessageReferences: string[];
     setUserMessageReferences: React.Dispatch<React.SetStateAction<string[]>>;
+    startInTutor?: boolean;
     isMobile: boolean;
     renderedHighlightPositions?: Map<string, RenderedHighlightPosition>;
     composeHighlightId?: string | null;
@@ -115,6 +116,7 @@ export function SidePanelContent({
     handleCitationClick,
     userMessageReferences,
     setUserMessageReferences,
+    startInTutor,
     isMobile,
     renderedHighlightPositions,
     composeHighlightId,
@@ -300,6 +302,10 @@ export function SidePanelContent({
 
     useEffect(() => {
         if (!id) return;
+        if (startInTutor) {
+            setTutorMode(true);
+            return;
+        }
         try {
             setTutorMode(localStorage.getItem(`${TUTOR_MODE_STORAGE_PREFIX}${id}`) === 'true');
         } catch {
@@ -307,7 +313,7 @@ export function SidePanelContent({
             // works for this visit.
             setTutorMode(false);
         }
-    }, [id]);
+    }, [id, startInTutor]);
 
     // The session shown belongs to one person's conversation. When either
     // changes under this component, what was on screen is someone else's (or

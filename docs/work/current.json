@@ -1,6 +1,6 @@
 {
-  "intent": "docs/work/INTENT-reading-companion.md",
-  "phase": "Reading companion committed locally on master. Slices 0 and 1 are live.",
+  "intent": "docs/work/INTENT-reading-comparison.md",
+  "phase": "Reviewed for the signed-in deployment test.",
   "branch": "master",
   "gcp": {
     "project": "openpaper-sammatuba",
@@ -8,7 +8,7 @@
     "region": "asia-southeast1",
     "public_url": "https://openpaper-1061746501640.asia-southeast1.run.app"
   },
-  "next_action": "When authorized, evaluate the companion on three TARA PDFs using Vertex, then review the outputs against the release criteria.",
+  "next_action": "Test the paper companion, tutor and comparison-to-claim flow on the deployed project. The separate paid evaluation remains pending.",
   "blocked_on": [],
   "updated": "2026-12-01T13:44:26+00:00",
   "done": [
@@ -620,7 +620,7 @@
   "reading_first": {
     "strategy": "docs/work/STRATEGY-reading-first.md",
     "date": "2026-11-29",
-    "status": "Slices 0 and 1 live (master-9fb3c91c, openpaper-00025-hgg). Slice 2 implemented and verified locally, committed locally. Slice 3 not started.",
+    "status": "Slices 0 and 1 live. Slice 2 committed locally. Initial slice 3 comparison and claim handoff implemented locally.",
     "intent": "docs/work/INTENT-reading-first-order.md",
     "verification": "docs/work/VERIFICATION-reading-first-order.md",
     "checks": "test:textfold (10 unit scripts incl. new test-grounding), tsc, lint on 6 changed source files, production build, 9 browser checks at 1440 and 390 px incl. new test:reading-first:browser, git diff --check: all pass on the final code. No server suite, model or production run.",
@@ -661,6 +661,10 @@
       "migration": "project_reading_02 after project_reading_01 (table project_paper_guide)",
       "checks": "server unit 28 OK; full server 725 OK (149 PG-only skipped); isolated PostgreSQL 230 OK; client units, tsc, lint, build; 12 browser checks at 1440 and 390 px; 39 research-script tests passed; stub-provider report and exit codes verified",
       "review": "./meos review failed (codex: 'path contains a reparse point' writing .meos/reviews); Claude stand-in accept with findings (2 important, 6 minor); all fixed, fixes not re-reviewed"
+    },
+    "slice_3": {
+      "intent": "docs/work/INTENT-reading-comparison.md",
+      "status": "Local two-record comparison and claim handoff. Uses a fixed question and the existing investigation draft."
     }
   },
   "work_id": "reading-first",
@@ -672,9 +676,10 @@
     "docs/work/INTENT-single-release-line.md",
     "docs/work/VERIFICATION-reading-record.md",
     "docs/work/INTENT-reading-companion.md",
-    "docs/work/VERIFICATION-reading-companion.md"
+    "docs/work/VERIFICATION-reading-companion.md",
+    "docs/work/INTENT-reading-comparison.md"
   ],
-  "status": "slice 2 verified locally, awaiting the real-model run; slice 1 live",
+  "status": "Accepted for deployment testing",
   "blockers": [],
   "single_release_line": {
     "intent": "docs/work/INTENT-single-release-line.md",

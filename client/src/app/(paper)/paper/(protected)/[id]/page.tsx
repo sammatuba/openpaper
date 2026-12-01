@@ -174,7 +174,10 @@ export default function PaperView() {
             // Only set from URL on first initialization
             if (!hasInitializedRsf.current) {
                 hasInitializedRsf.current = true;
-                if (rsf === 'read') {
+                if (rsf === 'tutor') {
+                    setRightSideFunction('Chat');
+                    setMobileView('panel');
+                } else if (rsf === 'read') {
                     setRightSideFunction('Read');
                 } else if (rsf && validTools.includes(rsf)) {
                     const toolName = newNav.find(tool => tool.name.toLowerCase() === rsf);
@@ -593,6 +596,7 @@ export default function PaperView() {
     if (!paperData) return <div>Paper not found</div>;
 
     const sidePanelProps = {
+        startInTutor: initialRsfRef.current === 'tutor',
         rightSideFunction,
         paperData,
         annotations,

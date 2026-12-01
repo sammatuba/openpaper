@@ -85,6 +85,11 @@ const ORDINARY = 'An ordinary answer about the paper.';
             const starter = page.getByRole('button', { name: 'What methodology did the authors use?', exact: true });
             const say = async text => { await input.fill(text); await input.press('Enter'); };
 
+            await page.goto(`${base}/paper/${PAPER}?rsf=tutor`);
+            await panel.waitFor();
+            assert.equal(await toggle.getAttribute('aria-pressed'), 'true');
+            assert.equal(sent.length, 0, 'opening the tutor sends no turn');
+
             await open();
 
             // Off by default: the chat is the one that was there before.

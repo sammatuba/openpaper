@@ -8,6 +8,7 @@ import { readingLine, statusLabel } from "@/lib/reading";
 import { Button } from "@/components/ui/button";
 import { useProjectWorkspace } from "@/components/project/ProjectWorkspaceProvider";
 import { useInvestigation } from "@/components/project/InvestigationProvider";
+import { CompareReadings } from "./CompareReadings";
 import { useReadings } from "./ReadingsProvider";
 
 // The project's papers under the research question, each with where the reader
@@ -20,6 +21,8 @@ export function ReadList() {
     useEffect(() => { void refresh(); }, [refresh]);
     const question = doc.case.question.trim();
     const base = `/projects/${projectId}`;
+
+    const completed = papers.filter(paper => byPaper.get(paper.id)?.status === "read");
 
     return (
         <div className="mx-auto w-full max-w-3xl space-y-6 px-4 py-6 sm:px-6">
@@ -90,6 +93,7 @@ export function ReadList() {
                     </ul>
                 )}
             </section>
+            {loaded && completed.length >= 2 && <CompareReadings key={projectId} papers={completed} />}
         </div>
     );
 }

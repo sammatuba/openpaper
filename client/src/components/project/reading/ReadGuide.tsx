@@ -498,6 +498,9 @@ export function ReadGuide({ paperId }: { paperId: string }) {
                 <p className="text-sm leading-6 text-muted-foreground">
                     {counts.answered} of 6 questions answered, {counts.passages} {counts.passages === 1 ? "passage" : "passages"} attached. Whether that is enough is yours to judge.
                 </p>
+                {status === "read" && ready && paper?.is_owner && (
+                    <Button asChild variant="outline" className="mr-2"><Link href={`/paper/${paperId}?rsf=tutor`}>Test my understanding</Link></Button>
+                )}
                 {status === "read" ? (
                     <Button type="button" variant="outline" disabled={!ready} onClick={() => markRead("reading")} data-mark-unread>Mark as still reading</Button>
                 ) : (

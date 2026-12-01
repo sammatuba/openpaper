@@ -10,8 +10,8 @@ const uuid = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const ID = 'reading-record', P1 = uuid(1), P2 = uuid(2);
 const project = { id: ID, title: 'Scale and held-out accuracy', description: null, research_brief: null, num_papers: 2, num_conversations: 0 };
 const papers = [
-    { id: P1, title: 'Scaling study', authors: ['A. Author', 'B. Author'], abstract: 'We ask whether accuracy rises with scale.', status: 'read', created_at: '2026-11-08' },
-    { id: P2, title: 'Replication study', authors: [], status: 'read', created_at: '2026-11-07' },
+    { id: P1, is_owner: true, title: 'Scaling study', authors: ['A. Author', 'B. Author'], abstract: 'We ask whether accuracy rises with scale.', status: 'read', created_at: '2026-11-08' },
+    { id: P2, is_owner: false, title: 'Replication study', authors: [], status: 'read', created_at: '2026-11-07' },
 ];
 const LINE = 'Synthetic fixture PDF for the reading check.';
 const emptyCase = { question: '', why_it_matters: '', landscape: '', coverage_limits: '', provisional_answer: '', unresolved_tension: '', reconciliation: '', discriminating_experiment: '', update_criteria: '' };
@@ -46,6 +46,7 @@ const backing = record => ({ answered: KEYS.filter(key => record.answers[key].te
             page.on('pageerror', error => errors.push(error.message));
             await page.addInitScript(() => { localStorage.setItem('project-artifacts-collapsed', 'true'); localStorage.setItem('project-rail-collapsed', 'true'); });
             const store = new Map();
+            const testFindings = [];
             const control = { papers, role: 'admin', listStatus: 200, putStatus: 200, putDelay: 0, getStatus: 200 };
             const summary = (paper, row) => ({ paper_id: paper, status: row ? row.status : 'not_started', revision: row ? row.revision : 0, ...(row ? backing(row.record) : { answered: 0, passages: 0 }), updated_at: null });
             await page.route(`${base}/synthetic-fixture.pdf`, route => route.fulfill({ status: 200, contentType: 'application/pdf', body: fixturePdf() }));
@@ -61,7 +62,7 @@ const backing = record => ({ answered: KEYS.filter(key => record.answers[key].te
                 else if (url === `/api/projects/${ID}`) body = { ...project, role: control.role };
                 else if (url === `/api/projects/papers/${ID}`) body = { papers: control.papers };
                 else if (url.endsWith('/file-url')) body = { file_url: `${base}/synthetic-fixture.pdf` };
-                else if (url === `/api/projects/${ID}/investigation`) { body = { document: investigation(), validation: { findings: {}, blocks: {} } }; headers.ETag = `"investigation:${ID}:1"`; }
+                else if (url === `/api/projects/${ID}/investigation`) { body = { document: { ...investigation(), findings: testFindings }, validation: { findings: {}, blocks: {} } }; headers.ETag = `"investigation:${ID}:1"`; }
                 else if (url === `/api/projects/${ID}/readings`) {
                     status = control.listStatus;
                     body = status === 200 ? { readings: [...store.entries()].filter(([paper]) => control.papers.some(item => item.id === paper)).map(([paper, row]) => summary(paper, row)) } : { detail: 'Synthetic failure' };
@@ -412,6 +413,50 @@ const backing = record => ({ answered: KEYS.filter(key => record.answers[key].te
             await viewerGuide.locator('[data-save-state="saved"]').waitFor({ timeout: 8000 });
             assert.equal(store.get(P2).status, 'reading');
             control.role = 'admin';
+
+            // Compare two saved records and carry a statement into an unsaved claim.
+            for (const [i, paper] of [P1, P2].entries()) {
+                testFindings.push({
+                    id: uuid(51 + i), label: 'Accuracy result', observed_result: 'An observed difference.',
+                    author_interpretation: '', our_interpretation: '', limitations: '', archived: false,
+                    setup: { model: '', task: '', training: '', intervention: '', evaluation: '', other: '' },
+                    source: { kind: 'unbound', origin_locator: paper, notes: '' },
+                });
+            }
+            for (const paper of [P1, P2]) store.get(paper).status = 'read';
+            store.get(P1).record.answers.did.passages = [{ quote: LINE, start_line: 1, end_line: 1 }];
+            await page.goto(`${home}/read/${P2}`);
+            await main.locator('[data-mark-unread]').waitFor();
+            assert.equal(await main.getByRole('link', { name: 'Test my understanding' }).count(), 0);
+            await page.goto(`${home}/read/${P1}`);
+            const tutorEntry = guide.getByRole('link', { name: 'Test my understanding' });
+            await tutorEntry.waitFor();
+            assert.equal(await tutorEntry.getAttribute('href'), `/paper/${P1}?rsf=tutor`);
+            await guide.getByRole('link', { name: 'All papers' }).click();
+            const compare = main.getByRole('region', { name: 'Compare reading records' });
+            await compare.getByLabel('Second paper').selectOption(P1);
+            assert.equal(await compare.getByRole('button', { name: 'Compare records' }).isDisabled(), true);
+            await compare.getByLabel('Second paper').selectOption(P2);
+            control.getStatus = 500;
+            await compare.getByRole('button', { name: 'Compare records' }).click();
+            await compare.getByRole('alert').waitFor();
+            control.getStatus = 200;
+            await compare.getByRole('button', { name: 'Retry' }).click();
+            await compare.getByRole('article').last().waitFor();
+            assert.equal(await compare.getByRole('article').count(), 2);
+            assert.ok(await compare.getByRole('blockquote').count() > 0);
+            assert.ok(await compare.getByText(/Lines 1-1/i).count() > 0);
+            await compare.getByLabel(/Scaling study.*Accuracy result/).selectOption('supports');
+            await compare.getByLabel(/Replication study.*Accuracy result/).selectOption('challenges');
+            await compare.getByRole('textbox').fill('The effect differs across the two evaluations.');
+            await compare.getByRole('button', { name: 'Review claim in Overview' }).click();
+            await page.waitForURL(/overview\?claim=/);
+            await main.locator('[id^="claim-"]').first().waitFor();
+            assert.ok(await main.locator('textarea, input').evaluateAll(inputs => inputs.some(input => input.value === 'The effect differs across the two evaluations.')));
+            const evidenceLink = main.getByRole('link', { name: /View the evidence for this claim/ });
+            assert.match(await evidenceLink.innerText(), /support/i);
+            assert.match(await evidenceLink.innerText(), /challenge/i);
+            page.once('dialog', dialog => dialog.accept());
 
             // 10. A paper no longer in the project: said so, nothing lost.
             await page.goto(`${home}/read/${uuid(99)}`);
