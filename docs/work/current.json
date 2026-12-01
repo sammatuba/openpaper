@@ -1,6 +1,6 @@
 {
-  "intent": "docs/work/INTENT-textfold-reading-space.md",
-  "phase": "Reading-first slices 0 and 1 live from master (master-9fb3c91c); awaiting the owner's signed-in look",
+  "intent": "docs/work/INTENT-reading-companion.md",
+  "phase": "Reading companion committed locally on master. Slices 0 and 1 are live.",
   "branch": "master",
   "gcp": {
     "project": "openpaper-sammatuba",
@@ -8,9 +8,9 @@
     "region": "asia-southeast1",
     "public_url": "https://openpaper-1061746501640.asia-southeast1.run.app"
   },
-  "next_action": "Owner opens Read on a real project (e.g. TARA) signed in and says what to change; iterate on usability. Then slice 2 (reading companion, needs a real-model run) when asked.",
+  "next_action": "When authorized, evaluate the companion on three TARA PDFs using Vertex, then review the outputs against the release criteria.",
   "blocked_on": [],
-  "updated": "2026-11-29T21:00:00+00:00",
+  "updated": "2026-12-01T13:44:26+00:00",
   "done": [
     "bootstrap (project, billing, APIs, registry, SA, queue, GCS bucket+CORS+HMAC)",
     "Cloud Build 98fc719b: 5 images",
@@ -42,7 +42,7 @@
       "verdict": "accept; no findings. Prior runtime-evidence finding resolved. Independently passed typecheck, diff/JSON checks and exact viewer-move comparison; reviewer could not rerun browser/build in read-only sandbox."
     }
   },
-  "verification": "docs/work/VERIFICATION-textfold-reading-space.md",
+  "verification": "docs/work/VERIFICATION-reading-companion.md",
   "strategy": {
     "record": "docs/work/STRATEGY-research-ecosystem.md",
     "status": "approved by operator; Terra implementation delegated",
@@ -620,7 +620,7 @@
   "reading_first": {
     "strategy": "docs/work/STRATEGY-reading-first.md",
     "date": "2026-11-29",
-    "status": "Slices 0 and 1 live (master-9fb3c91c, openpaper-00025-hgg). Slices 2 and 3 not started.",
+    "status": "Slices 0 and 1 live (master-9fb3c91c, openpaper-00025-hgg). Slice 2 implemented and verified locally, committed locally. Slice 3 not started.",
     "intent": "docs/work/INTENT-reading-first-order.md",
     "verification": "docs/work/VERIFICATION-reading-first-order.md",
     "checks": "test:textfold (10 unit scripts incl. new test-grounding), tsc, lint on 6 changed source files, production build, 9 browser checks at 1440 and 390 px incl. new test:reading-first:browser, git diff --check: all pass on the final code. No server suite, model or production run.",
@@ -651,7 +651,17 @@
       "C slice 0 then slice 1 (taken 2026-11-29)"
     ],
     "evidence": "Source read on feat/spatial-workspace at 5f60075a. Live release 4eb50921 read by git: no project study session, no Study these papers card; 5b9a5e8d is not an ancestor of it. No browser, production or model run.",
-    "previous_work": "textfold-reading-space, closed 2026-11-26 (INTENT and VERIFICATION-textfold-reading-space.md); top-level intent and verification keys still name it until an intent for this work exists"
+    "previous_work": "textfold-reading-space, closed 2026-11-26 (INTENT and VERIFICATION-textfold-reading-space.md); top-level intent and verification keys still name it until an intent for this work exists",
+    "slice_2": {
+      "intent": "docs/work/INTENT-reading-companion.md",
+      "instruction": "Owner 2026-11-30: skip the signed-in walkthrough for now; continue building for further testing",
+      "status": "committed locally; release pending real-model evaluation",
+      "real_model_run": "not run; scripts/research/companion_eval.py ready; needs the owner's go",
+      "verification": "docs/work/VERIFICATION-reading-companion.md",
+      "migration": "project_reading_02 after project_reading_01 (table project_paper_guide)",
+      "checks": "server unit 28 OK; full server 725 OK (149 PG-only skipped); isolated PostgreSQL 230 OK; client units, tsc, lint, build; 12 browser checks at 1440 and 390 px; 39 research-script tests passed; stub-provider report and exit codes verified",
+      "review": "./meos review failed (codex: 'path contains a reparse point' writing .meos/reviews); Claude stand-in accept with findings (2 important, 6 minor); all fixed, fixes not re-reviewed"
+    }
   },
   "work_id": "reading-first",
   "references": [
@@ -660,9 +670,11 @@
     "docs/work/VERIFICATION-reading-first-order.md",
     "docs/work/INTENT-reading-record.md",
     "docs/work/INTENT-single-release-line.md",
-    "docs/work/VERIFICATION-reading-record.md"
+    "docs/work/VERIFICATION-reading-record.md",
+    "docs/work/INTENT-reading-companion.md",
+    "docs/work/VERIFICATION-reading-companion.md"
   ],
-  "status": "slice 1 live; registry and revisions cut to the live and rollback sets",
+  "status": "slice 2 verified locally, awaiting the real-model run; slice 1 live",
   "blockers": [],
   "single_release_line": {
     "intent": "docs/work/INTENT-single-release-line.md",

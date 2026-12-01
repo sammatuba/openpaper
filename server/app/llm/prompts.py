@@ -1029,3 +1029,62 @@ Rules:
 - Do not return exclusion records or coverage; the application creates those
   deterministically.
 """.strip()
+
+
+# ---- reading companion ------------------------------------------------------------------
+# A guide beside a paper's six reading questions, and a check of one answer against the
+# paper. See docs/work/INTENT-reading-companion.md. Neither places, scores or grades the
+# reader, and neither answers a question for them.
+
+READING_COMPANION_RULES = """
+Rules that hold for everything you write:
+- You are a reading companion, not an examiner. Never give a score, grade, level, mark or verdict ("correct", "wrong", "good", "great", "well done", "partially right"). Say what the paper says and what it does not.
+- Never praise or flatter the reader.
+- Quotations are copied verbatim from the attached paper, word for word, a sentence or two each. Do not paraphrase inside a quotation, join two separate passages into one, or quote what the paper does not contain. If you cannot find a passage, quote nothing.
+- "The paper does not say" is a valid and expected result. Say it plainly when it is so.
+- Write in plain English, short sentences, no headings or lists, no markdown.
+""".strip()
+
+READING_GUIDE_PROMPT = """
+A researcher is about to read the attached paper for their research project. Beside the paper they answer six fixed questions in their own words. Your job is to make each question specific to this paper and to say where in the paper to read for it, so that reading it is guided. You do not answer the questions.
+
+The researcher's research question: {research_question}
+
+The six questions, with the hint each already carries:
+{questions}
+
+For each of the six, return:
+- prompt: the question asked of this paper. One question, ending in a question mark, at most 40 words. Name the paper's own sections, tables, figures, datasets or conditions so that the reader knows what to look for, but do not give away the answer: "Which two training sets do they compare in Section 4?" is right; "They compare A and B; what is the difference?" gives the answer away. Do not put numbers, findings or conclusions from the paper in a prompt.
+- where: where to read for it: section names or numbers, tables, figures and page numbers as printed in the paper, at most 25 words. If the paper has no clear place for it, say where it is most likely discussed.
+
+For "bears" (what the paper means for the research question), ask the reader to relate this paper to their research question in its own terms. If no research question is given, ask what the paper's result would mean for someone working on its topic, and point to where the paper states its implications.
+
+{rules}
+""".strip()
+
+READING_CHECK_PROMPT = """
+A researcher is reading the attached paper and has written an answer to one of six reading questions. Check their answer against the paper.
+
+The research question of their project: {research_question}
+
+The reading question: {question}
+({hint})
+
+Their answer, in their words:
+<answer>
+{answer}
+</answer>
+
+The passages they attached to it, from the paper:
+{passages}
+
+Return:
+- quotes: up to four passages from the paper, verbatim, that bear on the answer: the ones that support it, and any that cut against it. Prefer the passages they attached when those are the right ones. A short note for each says what it shows for their answer, in one sentence.
+- not_settled: what the passages do not settle about their answer, in one to three sentences: a claim in the answer that the paper does not make, a qualification the paper adds, a condition, a number left out. If the answer goes beyond the paper, say which part. Empty only if nothing is open.
+- wording: their answer reworded so that it stays within what they wrote and what the quoted passages support, in one or two sentences, in their voice ("They report…", "The paper…"). Keep their meaning where the paper supports it; narrow it where the paper does not. Do not add findings they did not write about. If the answer is about something the paper does not contain, say in the wording what the paper does say on the question instead, briefly.
+- follow_up: one short question that sends them back into the paper where their answer is thin, or empty if it is not.
+
+If the answer says they have not read that part yet, or is not an attempt at the question, quote nothing, leave wording empty, and use not_settled to say where in the paper to read for it.
+
+{rules}
+""".strip()

@@ -21,6 +21,9 @@ import { useProjectWorkspace } from "@/components/project/ProjectWorkspaceProvid
 import { useInvestigation } from "@/components/project/InvestigationProvider";
 import { newId, useCanEdit } from "@/components/project/investigation/shared";
 import { useReadings } from "./ReadingsProvider";
+import { CheckPanel, GuideBar, GuidePointer, requestCheck, useGuide } from "./Companion";
+import { answerFingerprint, applyWording, attachQuote, guidePrompt } from "@/lib/reading-companion";
+import type { CheckQuote, ShownCheck } from "@/lib/reading-companion";
 
 const SAVE_AFTER_MS = 1000;
 const EMPTY = emptyRecord();
@@ -75,6 +78,13 @@ export function ReadGuide({ paperId }: { paperId: string }) {
     const [captureError, setCaptureError] = useState("");
     const [selectionError, setSelectionError] = useState("");
     const [newerError, setNewerError] = useState("");
+    // The companion's checks, for this visit only: a check is about one version of one answer and is not stored.
+    const [checks, setChecks] = useState<Partial<Record<QuestionKey, ShownCheck>>>({});
+    const [checking, setChecking] = useState<QuestionKey | null>(null);
+    const [checkErrors, setCheckErrors] = useState<Partial<Record<QuestionKey, string>>>({});
+    // The reader's own text from before they used a wording, so "Undo" can put it back.
+    const [beforeWording, setBeforeWording] = useState<Partial<Record<QuestionKey, { before: string; applied: string }>>>({});
+    const guide = useGuide(projectId, paperId);
 
     // The answers live in the draft store, not here: leaving this page never drops one the
     // server has not acknowledged (see lib/reading-drafts).
@@ -127,7 +137,7 @@ export function ReadGuide({ paperId }: { paperId: string }) {
         void load();
     }, [load]);
     // Another account signed in on this tab: this reader's drafts are gone, and the record is read again as the new one.
-    useEffect(() => subscribeInvestigationSession(() => { setLocating({}); void load(); }), [load]);
+    useEffect(() => subscribeInvestigationSession(() => { setLocating({}); setChecks({}); setCheckErrors({}); setBeforeWording({}); void load(); }), [load]);
 
     // The paper is what is read: on a wide screen it opens beside the questions.
     const opened = useRef<string | null>(null);
@@ -209,6 +219,46 @@ export function ReadGuide({ paperId }: { paperId: string }) {
         }, 0);
 
     const markRead = (next: ReadingStatus) => editDraft(key, { status: next }, 0);
+
+    // ---- the companion ---------------------------------------------------------------------
+    // A ref, not the state: two clicks before the next render would both read the state as idle.
+    const checkingNow = useRef(false);
+    const runCheck = async (question: QuestionKey) => {
+        if (checkingNow.current) return;
+        const answer = record.answers[question];
+        if (!answer.text.trim()) return;
+        checkingNow.current = true;
+        setChecking(question);
+        setCheckErrors(previous => ({ ...previous, [question]: "" }));
+        const session = investigationSession();
+        const { check, error } = await requestCheck(projectId, paperId, question, answer);
+        checkingNow.current = false;
+        setChecking(null);
+        // An answer for the reader who asked, and no one else.
+        if (session !== investigationSession()) return;
+        if (check) setChecks(previous => ({ ...previous, [question]: { check, madeFor: answerFingerprint(answer) } }));
+        else setCheckErrors(previous => ({ ...previous, [question]: error ?? "" }));
+    };
+
+    const chooseWording = (question: QuestionKey, wording: string) => {
+        // Undo goes back to what the reader wrote: a wording put over an earlier wording keeps the reader's text.
+        const current = record.answers[question].text;
+        setBeforeWording(previous => ({ ...previous, [question]: { before: previous[question]?.applied === current ? previous[question]!.before : current, applied: wording } }));
+        change(previous => applyWording(previous, question, wording), 0);
+    };
+
+    // Only while the answer still reads as the wording put in: once the reader edits it, Undo would discard their edit.
+    const canUndo = (question: QuestionKey) => beforeWording[question]?.applied === record.answers[question].text;
+
+    const undoWording = (question: QuestionKey) => {
+        const kept = beforeWording[question];
+        if (!kept || !canUndo(question)) return;
+        change(previous => applyWording(previous, question, kept.before), 0);
+        setBeforeWording(previous => { const next = { ...previous }; delete next[question]; return next; });
+    };
+
+    const attachChecked = (question: QuestionKey, quote: CheckQuote) =>
+        change(previous => attachQuote(previous, question, quote) ?? previous, 0);
 
     const loadNewer = () => load(true);
 
@@ -325,17 +375,30 @@ export function ReadGuide({ paperId }: { paperId: string }) {
                 </p>
             )}
 
+            {ready && <GuideBar guide={guide} disabled={!ready} />}
+
             <ol className="mt-6 space-y-8">
                 {QUESTION_KEYS.map((key, number) => {
                     const answer = record.answers[key];
                     const field = `${ids}-${key}`;
                     const full = answer.passages.length >= PASSAGES_MAX;
+                    const guided = guide.state.kind === "ready" ? guidePrompt(guide.state.served.guide, key) : null;
                     return (
                         <li key={key} className="space-y-2" data-question={key}>
                             <label htmlFor={field} className="block">
-                                <span className="text-sm font-semibold">{number + 1}. {QUESTIONS[key].question}</span>
-                                <span className="block text-xs leading-5 text-muted-foreground">{QUESTIONS[key].hint}</span>
+                                {guided ? (
+                                    <>
+                                        <span className="text-sm font-semibold [overflow-wrap:anywhere]" data-guided-prompt>{number + 1}. {guided.prompt}</span>
+                                        <span className="block text-xs leading-5 text-muted-foreground">{QUESTIONS[key].question} {QUESTIONS[key].hint}</span>
+                                    </>
+                                ) : (
+                                    <>
+                                        <span className="text-sm font-semibold">{number + 1}. {QUESTIONS[key].question}</span>
+                                        <span className="block text-xs leading-5 text-muted-foreground">{QUESTIONS[key].hint}</span>
+                                    </>
+                                )}
                             </label>
+                            {guided && <GuidePointer where={guided.where} />}
                             <textarea
                                 id={field}
                                 value={answer.text}
@@ -400,6 +463,20 @@ export function ReadGuide({ paperId }: { paperId: string }) {
                                     </div>
                                 </div>
                             )}
+                            {(answer.text.trim() || checks[key] || checkErrors[key]) && <CheckPanel
+                                number={number + 1}
+                                answer={answer}
+                                shown={checks[key]}
+                                running={checking === key}
+                                error={checkErrors[key] ?? ""}
+                                undoable={canUndo(key)}
+                                disabled={!ready || (checking !== null && checking !== key)}
+                                canAttach={quote => attachQuote(record, key, quote) !== null}
+                                onCheck={() => void runCheck(key)}
+                                onUseWording={wording => chooseWording(key, wording)}
+                                onUndo={() => undoWording(key)}
+                                onAttach={quote => attachChecked(key, quote)}
+                            />}
                             {key === "observed" && canEdit && (
                                 <CaptureFinding
                                     possible={canCapture(record)}

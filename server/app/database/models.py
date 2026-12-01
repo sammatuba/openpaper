@@ -1842,6 +1842,23 @@ class ProjectPaperReading(Base):
     revision = Column(BigInteger, nullable=False)
 
 
+class ProjectPaperGuide(Base):
+    """One reader's model-written guide to one paper's six reading questions in one project."""
+
+    __tablename__ = "project_paper_guide"
+    __table_args__ = (
+        UniqueConstraint("project_id", "paper_id", "user_id", name="uq_project_paper_guide"),
+    )
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    project_id = Column(UUID(as_uuid=True), ForeignKey("project.id", ondelete="CASCADE"), nullable=False, index=True)
+    paper_id = Column(UUID(as_uuid=True), ForeignKey("papers.id", ondelete="CASCADE"), nullable=False)
+    user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    # The research question the guide was written for (schemas.reading_companion.question_hash).
+    question_sha256 = Column(String(64), nullable=False)
+    guide = Column(JSONB, nullable=False)
+    model = Column(String(200), nullable=True)
+
+
 class ProjectDraftRequest(Base):
     __tablename__ = "project_draft_requests"
     __table_args__ = (CheckConstraint("state IN ('pending','running','completed','failed','uncertain')",name="ck_draft_request_state"),)

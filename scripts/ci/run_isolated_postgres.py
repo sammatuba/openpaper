@@ -43,6 +43,7 @@ SUITES = (
     "tests.test_project_tutor_postgres",
     "tests.test_project_reading",
     "tests.test_project_reading_postgres",
+    "tests.test_reading_companion_postgres",
 )
 
 RUNNER = """
