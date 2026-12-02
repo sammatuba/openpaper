@@ -124,7 +124,7 @@ export function ProjectPaperPreview({ paper, projectId, searchTerm, onTextSelect
                         ) : forkedPaper ? (
                             <Button variant="outline" size="sm" className="h-7 px-2.5 text-xs" onClick={() => router.push(`/paper/${forkedPaper.id}`)}>
                                 <FilePlus2 className="h-3.5 w-3.5 mr-1.5" />
-                                Open
+                                Open library copy
                             </Button>
                         ) : (
                             <Button variant="outline" size="sm" className="h-7 px-2.5 text-xs" onClick={handleDuplicate}>

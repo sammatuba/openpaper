@@ -42,10 +42,12 @@ const backing = record => ({ answered: KEYS.filter(key => record.answers[key].te
         for (const width of [1440, 390]) {
             const narrow = width < 768;
             const page = await browser.newPage({ viewport: { width, height: 1000 } });
-            const errors = [], writes = [];
+            const errors = [], writes = [], privateReads = [];
             page.on('pageerror', error => errors.push(error.message));
             await page.addInitScript(() => { localStorage.setItem('project-artifacts-collapsed', 'true'); localStorage.setItem('project-rail-collapsed', 'true'); });
             const store = new Map();
+            let libraryNote = 'Private library note';
+            let chatLookups = 0;
             const testFindings = [];
             const control = { papers, role: 'admin', listStatus: 200, putStatus: 200, putDelay: 0, getStatus: 200 };
             const summary = (paper, row) => ({ paper_id: paper, status: row ? row.status : 'not_started', revision: row ? row.revision : 0, ...(row ? backing(row.record) : { answered: 0, passages: 0 }), updated_at: null });
@@ -58,6 +60,24 @@ const backing = record => ({ answered: KEYS.filter(key => record.answers[key].te
                 let body = [], status = 200;
                 const one = url.match(new RegExp(`^/api/projects/${ID}/readings/([^/]+)$`));
                 if (url === '/api/auth/me') body = { success: true, user: { id: 'u', name: 'Researcher', email: 'local@example.org', is_active: true, is_blocked: false } };
+                else if (url === '/api/paper/all') body = { papers: [papers[0]] };
+                else if (url === '/api/paper') {
+                    const id = new URL(request.url()).searchParams.get('id');
+                    privateReads.push(id);
+                    body = { ...papers[0], file_url: `${base}/synthetic-fixture.pdf`, keywords: [], institutions: [], tags: [], summary_citations: [] };
+                    status = id === P1 ? 200 : 403;
+                }
+                else if (url === '/api/paper/conversation') { chatLookups++; body = { id: 'paper-conversation' }; }
+                else if (url === '/api/conversation/paper-conversation') body = { messages: [] };
+                else if (url === '/api/message/models') body = { models: {}, default: '' };
+                else if (url === '/api/paper/note') {
+                    if (method === 'PUT') {
+                        assert.equal(request.headers()['if-match'], '"note:1"');
+                        libraryNote = request.postDataJSON().content;
+                    }
+                    body = { content: libraryNote };
+                    headers.ETag = '"note:1"';
+                }
                 else if (url === '/api/subscription/usage') body = { limits: { knowledge_base_size: 100, paper_uploads: 100, chat_credits_weekly: 100, projects: 10 }, usage: { knowledge_base_size: 0, paper_uploads: 0, chat_credits_used: 0, projects: 1 } };
                 else if (url === `/api/projects/${ID}`) body = { ...project, role: control.role };
                 else if (url === `/api/projects/papers/${ID}`) body = { papers: control.papers };
@@ -427,11 +447,31 @@ const backing = record => ({ answered: KEYS.filter(key => record.answers[key].te
             store.get(P1).record.answers.did.passages = [{ quote: LINE, start_line: 1, end_line: 1 }];
             await page.goto(`${home}/read/${P2}`);
             await main.locator('[data-mark-unread]').waitFor();
-            assert.equal(await main.getByRole('link', { name: 'Test my understanding' }).count(), 0);
+            assert.equal(await main.getByRole('button', { name: 'Test my understanding' }).count(), 0);
             await page.goto(`${home}/read/${P1}`);
-            const tutorEntry = guide.getByRole('link', { name: 'Test my understanding' });
+            const tutorEntry = guide.getByRole('button', { name: 'Test my understanding' });
             await tutorEntry.waitFor();
-            assert.equal(await tutorEntry.getAttribute('href'), `/paper/${P1}?rsf=tutor`);
+            await tutorEntry.click();
+            const readerPane = page.getByRole('region', { name: 'Project paper reader' });
+            await readerPane.getByRole('region', { name: 'Tutoring session' }).waitFor();
+            assert.equal(page.url(), `${home}/read/${P1}`, 'tutor keeps the project route');
+            assert.ok(!writes.some(path => path.includes('/message/chat/')), 'opening the tutor sends no turn');
+            await readerPane.getByRole('button', { name: 'Dock', exact: true }).click();
+            const pdfPage = readerPane.locator('.page[data-page-number="1"]').first();
+            await pdfPage.waitFor();
+            const originalPage = await pdfPage.elementHandle();
+            await readerPane.getByRole('button', { name: 'Notes', exact: true }).click();
+            const note = readerPane.getByRole('region', { name: 'Paper notes' });
+            await note.getByText('Private library note').waitFor();
+            await note.getByRole('button', { name: 'Edit' }).click();
+            await note.getByLabel('Markdown note').fill('A personal note in progress');
+            await readerPane.getByRole('button', { name: 'Dock', exact: true }).click();
+            await readerPane.getByRole('button', { name: 'Notes', exact: true }).click();
+            assert.equal(await note.getByLabel('Markdown note').inputValue(), 'A personal note in progress');
+            await readerPane.getByRole('button', { name: 'Dock', exact: true }).click();
+            assert.ok(await originalPage.evaluate(el => el.isConnected), 'one PDF instance survives tool changes');
+            await closeReader.click();
+            assert.ok(!privateReads.includes(P2), 'collaborator paper never requested through private paper API');
             await guide.getByRole('link', { name: 'All papers' }).click();
             const compare = main.getByRole('region', { name: 'Compare reading records' });
             await compare.getByLabel('Second paper').selectOption(P1);
@@ -456,6 +496,22 @@ const backing = record => ({ answered: KEYS.filter(key => record.answers[key].te
             const evidenceLink = main.getByRole('link', { name: /View the evidence for this claim/ });
             assert.match(await evidenceLink.innerText(), /support/i);
             assert.match(await evidenceLink.innerText(), /challenge/i);
+            // Return to the note after its PDF was closed. Cmd/Ctrl+S belongs to the note
+            // while the shared investigation still has its unsaved competing claim.
+            const savesBefore = writes.length;
+            const lookupsBefore = chatLookups;
+            await page.getByRole('navigation', { name: 'Project destinations' }).getByRole('link', { name: 'Read', exact: true }).click();
+            await list.locator(`[data-read-paper="${P1}"]`).click();
+            if (narrow) await guide.locator('[data-show-paper]').click();
+            await readerPane.getByRole('button', { name: 'Notes', exact: true }).click();
+            assert.equal(await note.getByLabel('Markdown note').inputValue(), 'A personal note in progress');
+            await note.getByLabel('Markdown note').press('Control+s');
+            await note.getByText('A personal note in progress', { exact: true }).waitFor();
+            assert.deepEqual(writes.slice(savesBefore), ['PUT /api/paper/note']);
+            assert.equal(chatLookups, lookupsBefore, 'opening the PDF and Notes leaves conversations alone');
+            await closeReader.click();
+            await page.getByRole('button', { name: 'Save investigation' }).waitFor();
+            assert.equal(await page.getByRole('button', { name: 'Save investigation' }).isDisabled(), false);
             page.once('dialog', dialog => dialog.accept());
 
             // 10. A paper no longer in the project: said so, nothing lost.
@@ -476,7 +532,19 @@ const backing = record => ({ answered: KEYS.filter(key => record.answers[key].te
             await main.getByRole('button', { name: 'Add papers', exact: true }).waitFor();
             control.papers = papers;
 
-            assert.ok(writes.every(item => item.startsWith('PUT /api/projects/' + ID + '/readings/') || item.endsWith('/locate')), `only reading saves and locates are written: ${writes.join(', ')}`);
+            await page.goto(`${base}/papers`);
+            const filter = page.getByPlaceholder('Filter papers by title, authors, organizations, or tags...');
+            await filter.fill('Scaling');
+            await page.getByRole('button', { name: 'Scaling study', exact: true }).click();
+            const openFromLibrary = page.getByRole('button', { name: 'Read paper', exact: true });
+            await openFromLibrary.click();
+            const libraryReader = page.getByRole('dialog', { name: 'Scaling study', exact: true });
+            await libraryReader.locator('.page[data-page-number="1"] canvas').first().waitFor();
+            assert.equal(page.url(), `${base}/papers`);
+            await libraryReader.getByRole('button', { name: 'Back to library' }).click();
+            await openFromLibrary.waitFor();
+            assert.equal(await filter.inputValue(), 'Scaling', 'the library keeps its filter and selected preview');
+            assert.ok(writes.every(item => item.startsWith('PUT /api/projects/' + ID + '/readings/') || item === 'PUT /api/paper/note' || item.endsWith('/locate')), `only reading saves and locates are written: ${writes.join(', ')}`);
             assert.deepEqual(errors, []);
             console.log(`${width}px: list, guide and docked paper, autosave, ${narrow ? 'typed' : 'selected'} and unlocated passages, mark read, return visit, reading line on Overview/Discuss/canvas, capture to Evidence, conflict, failed save, viewer, removed paper, failed list, no papers passed`);
             await page.close();

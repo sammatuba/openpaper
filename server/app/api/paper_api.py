@@ -485,6 +485,7 @@ async def get_mru_paper_conversation(
     paper_id: str,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_required_user),
+    allow_empty: bool = False,
 ):
     """
     Get latest conversation associated with specific document
@@ -505,6 +506,8 @@ async def get_mru_paper_conversation(
     )
 
     if not conversations or len(conversations) == 0:
+        if allow_empty:
+            return JSONResponse(content={"id": None})
         # No conversations found for the document
         logger.info(f"No conversations found for document ID {paper_id}")
         return JSONResponse(

@@ -2,9 +2,9 @@ import {
     PaperHighlightAnnotation
 } from '@/lib/schema';
 import { fetchFromApi } from '@/lib/api';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 
-export function useAnnotations(paperId: string) {
+export function useAnnotations(paperId: string, enabled = true) {
     const [annotations, setAnnotations] = useState<PaperHighlightAnnotation[]>([]);
 
     const addAnnotation = async (highlightId: string, content: string) => {
@@ -68,7 +68,7 @@ export function useAnnotations(paperId: string) {
         }
     };
 
-    const fetchAnnotations = async () => {
+    const fetchAnnotations = useCallback(async () => {
         try {
             const loadedAnnotations: PaperHighlightAnnotation[] = await fetchFromApi(`/api/annotation/${paperId}`, {
                 method: 'GET',
@@ -78,9 +78,9 @@ export function useAnnotations(paperId: string) {
             return loadedAnnotations;
         } catch (error) {
             console.error('Error loading annotations:', error);
-            throw error;
+            return [];
         }
-    };
+    }, [paperId]);
 
     const refreshAnnotations = async () => {
         await fetchAnnotations();
@@ -114,8 +114,8 @@ export function useAnnotations(paperId: string) {
     };
 
     useEffect(() => {
-        fetchAnnotations();
-    }, []);
+        if (enabled) void fetchAnnotations();
+    }, [enabled, fetchAnnotations]);
 
     return {
         annotations,

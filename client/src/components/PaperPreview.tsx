@@ -3,7 +3,8 @@
 import { PaperData, PaperItem } from "@/lib/schema";
 import { Button } from "./ui/button";
 import { X, ExternalLink, Highlighter, Plus, FileText, Download, Pencil } from "lucide-react";
-import Link from "next/link";
+import dynamic from "next/dynamic";
+import { Dialog, DialogContent, DialogTitle, DialogTrigger, DialogClose } from "./ui/dialog";
 import { toast } from "sonner";
 import { handleStatusChange, truncateText } from "@/components/utils/paperUtils";
 import { getStatusIcon, PaperStatusEnum } from "@/components/utils/PdfStatus";
@@ -16,6 +17,10 @@ import { useEffect, useState, useRef, useCallback } from "react";
 import { CitePaperButton } from "./CitePaperButton";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
+
+const PaperReader = dynamic(() => import("./PaperReader").then(module => module.PaperReader), {
+    ssr: false, loading: () => <p role="status" className="p-4 text-sm">Opening reader...</p>,
+});
 
 function autoResize(el: HTMLTextAreaElement) {
     el.style.height = "auto";
@@ -267,19 +272,24 @@ export function PaperPreview({ paper, onClose, setPaper }: PaperPreviewProps) {
 
                 {/* Title + Actions */}
                 <div>
-                    <Link href={`/paper/${paper.id}`} passHref>
-                        <h3 className="font-bold text-lg mb-2 pr-8 hover:underline cursor-pointer flex items-center gap-2">
-                            {paper.title || 'Untitled'}
-                            <ExternalLink className="h-4 w-4 flex-shrink-0" />
-                        </h3>
-                    </Link>
+                    <h3 className="font-bold text-lg mb-2 pr-8">{paper.title || 'Untitled paper'}</h3>
                     <div className="flex items-center gap-2 flex-wrap">
-                        <Link href={`/paper/${paper.id}`} passHref>
-                            <Button size="sm" variant="outline" className="h-8 px-3 text-xs">
-                                <FileText className="h-3.5 w-3.5 mr-1.5" />
-                                Open
-                            </Button>
-                        </Link>
+                        <Dialog>
+                            <DialogTrigger asChild><Button size="sm" variant="outline" className="h-8 px-3 text-xs">
+                                <FileText aria-hidden className="h-3.5 w-3.5" />Read paper
+                            </Button></DialogTrigger>
+                            <DialogContent hideCloseButton aria-describedby={undefined}
+                                className="flex h-dvh w-screen max-w-none flex-col gap-0 overflow-hidden rounded-none p-0 sm:h-[92dvh] sm:max-w-[95vw] sm:rounded-lg">
+                                <header className="flex min-w-0 items-center gap-2 border-b px-3 py-2">
+                                    <DialogClose asChild><Button size="sm" variant="outline">Back to library</Button></DialogClose>
+                                    <DialogTitle className="min-w-0 flex-1 truncate text-sm">{paper.title || 'Untitled paper'}</DialogTitle>
+                                    <a href={`/paper/${paper.id}`} target="_blank" rel="noopener noreferrer" aria-label="Open paper in a new tab" className="rounded p-2 hover:bg-accent">
+                                        <ExternalLink aria-hidden className="h-4 w-4" />
+                                    </a>
+                                </header>
+                                <div className="min-h-0 flex-1"><PaperReader key={paper.id} id={paper.id} initialTool="read" /></div>
+                            </DialogContent>
+                        </Dialog>
                         {loadedPaper?.file_url && (
                             <a href={loadedPaper.file_url} target="_blank" rel="noopener noreferrer">
                                 <Button size="sm" variant="outline" className="h-8 px-3 text-xs">

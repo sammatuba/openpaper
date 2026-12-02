@@ -22,6 +22,8 @@ import {
 import { useIsMobile } from "@/hooks/use-mobile";
 import { ArrowUpDown, CheckCheck, Trash2, X, ChevronDown, Tag } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { PaperNoteDraftsProvider } from "./PaperNoteDrafts";
+import { useAuth } from "@/lib/auth";
 import { PaperPreview } from "./PaperPreview";
 import { PaperFiltering, Filter, Sort, NO_TAGS_FILTER_VALUE } from "@/components/PaperFiltering";
 import { Badge } from "@/components/ui/badge";
@@ -40,7 +42,12 @@ interface LibraryTableProps extends React.HTMLAttributes<HTMLDivElement> {
 	onUploadClick?: () => void;
 }
 
-export function LibraryTable({
+export function LibraryTable(props: LibraryTableProps) {
+    const { user } = useAuth();
+    return <PaperNoteDraftsProvider key={user?.id}><LibraryTableContent {...props} /></PaperNoteDraftsProvider>;
+}
+
+function LibraryTableContent({
 	selectable: selectableProp,
 	onSelectFiles,
 	actionOptions = [],
@@ -525,15 +532,15 @@ export function LibraryTable({
 												</TableCell>
 											)}
 											<TableCell className="py-4 pr-4 whitespace-normal">
-												<div
-													className="font-medium text-sm leading-relaxed break-words hyphens-auto line-clamp-3 underline cursor-pointer"
-													onClick={(e: React.MouseEvent<HTMLDivElement>) => {
+												<button type="button"
+													className="text-left font-medium text-sm leading-relaxed break-words hyphens-auto line-clamp-3 underline cursor-pointer"
+													onClick={e => {
 														e.stopPropagation();
 														setSelectedPaperForPreview(paper);
 													}}
 												>
 													{paper.title || 'Untitled'}
-												</div>
+												</button>
 											</TableCell>
 											<TableCell className="py-4 pr-4 whitespace-normal">
 												<div className="text-sm text-muted-foreground leading-relaxed break-words hyphens-auto line-clamp-2">

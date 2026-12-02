@@ -51,7 +51,7 @@ export function WorkspaceBar() {
     const pathname = usePathname();
     const params = useSearchParams();
     const previousPath = useRef(pathname);
-    const { projectId, projectDenied: cutOff, rightPanel, leaveBrief } = useProjectWorkspace();
+    const { projectId, projectDenied: cutOff, rightPanel, readerMode, leaveBrief } = useProjectWorkspace();
     const { document: doc, save, reload, dirty, status, loaded, update } = useInvestigation();
     useEffect(() => {
         if (previousPath.current !== pathname && rightPanel === "brief") leaveBrief();
@@ -73,8 +73,9 @@ export function WorkspaceBar() {
     const saveRef = useRef({ save, canSave });
     saveRef.current = { save, canSave };
     useEffect(() => {
-        if (!canEdit) return;
+        if (!canEdit || (rightPanel === "reader" && readerMode !== "dock")) return;
         const onKey = (event: KeyboardEvent) => {
+            if (event.defaultPrevented || (event.target instanceof Element && event.target.closest("[data-reader-mode]"))) return;
             if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === "s") {
                 event.preventDefault();
                 if (saveRef.current.canSave) void saveRef.current.save();
@@ -82,7 +83,7 @@ export function WorkspaceBar() {
         };
         window.addEventListener("keydown", onKey);
         return () => window.removeEventListener("keydown", onKey);
-    }, [canEdit]);
+    }, [canEdit, readerMode, rightPanel]);
 
     async function exportSaved(format: keyof typeof EXPORT_EXTENSION) {
         if (dirty) {

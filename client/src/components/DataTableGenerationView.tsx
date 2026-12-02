@@ -3,7 +3,7 @@
 import { useState, useMemo } from "react";
 import { Download, Table as TableIcon, Calculator, List, TriangleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useIsDarkMode } from "@/hooks/useDarkMode";
 import { PrismLight as SyntaxHighlighter } from "react-syntax-highlighter";
 import python from "react-syntax-highlighter/dist/esm/languages/prism/python";
@@ -13,62 +13,19 @@ SyntaxHighlighter.registerLanguage("python", python);
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
 import { PaperItem, DataTableResult, Citation } from "@/lib/schema";
 import ReferencePaperCards from "@/components/ReferencePaperCards";
-import { ProjectPaperPreview } from "@/components/ProjectPaperPreview";
-import Link from "next/link";
 
 interface DataTableGenerationViewProps {
     dataTableResult: DataTableResult;
     papers: PaperItem[];
     onClose: () => void;
-    onCitationClick?: (paperId: string, searchTerm: string) => void;
-    projectId?: string;
+    onCitationClick: (paperId: string, searchTerm: string) => void;
 }
-
-// Wrapper component to handle owned vs non-owned papers
-const PaperLinkWrapper = ({
-    paper,
-    projectId,
-    children
-}: {
-    paper: PaperItem;
-    projectId?: string;
-    children: React.ReactNode;
-}) => {
-    const [isOpen, setIsOpen] = useState(false);
-    const isOwner = paper.is_owner !== false; // Default to true if not specified
-
-    if (isOwner) {
-        return (
-            <Link
-                href={`/paper/${paper.id}`}
-                className="hover:underline font-medium"
-                target="_blank"
-            >
-                {children}
-            </Link>
-        );
-    }
-
-    return (
-        <Dialog open={isOpen} onOpenChange={setIsOpen}>
-            <DialogTrigger asChild>
-                <button className="hover:underline font-medium text-left cursor-pointer">
-                    {children}
-                </button>
-            </DialogTrigger>
-            <DialogContent className="max-w-[90vw] sm:max-w-[90vw] h-[90vh] overflow-y-auto p-0">
-                <ProjectPaperPreview paper={paper} projectId={projectId!} />
-            </DialogContent>
-        </Dialog>
-    );
-};
 
 export default function DataTableGenerationView({
     dataTableResult,
     papers,
     onClose,
     onCitationClick,
-    projectId,
 }: DataTableGenerationViewProps) {
     const [highlightedPaper, setHighlightedPaper] = useState<string | null>(null);
     const { darkMode } = useIsDarkMode();
@@ -274,9 +231,9 @@ export default function DataTableGenerationView({
                                     >
                                         <td className="p-3 align-top sticky left-0 bg-card z-10">
                                             {paper ? (
-                                                <PaperLinkWrapper paper={paper} projectId={projectId}>
+                                                <button type="button" className="text-left font-medium hover:underline" onClick={() => onCitationClick(paper.id, "")}>
                                                     {paper.title}
-                                                </PaperLinkWrapper>
+                                                </button>
                                             ) : (
                                                 <span className="text-muted-foreground">Unknown Paper</span>
                                             )}
@@ -305,9 +262,7 @@ export default function DataTableGenerationView({
                                                                                         key={citationIdx}
                                                                                         title={citation.text}
                                                                                         onClick={() => {
-                                                                                            if (onCitationClick) {
-                                                                                                onCitationClick(row.paper_id, citation.text);
-                                                                                            }
+                                                                                            onCitationClick(row.paper_id, citation.text);
                                                                                             setHighlightedPaper(row.paper_id);
                                                                                         }}
                                                                                         className="text-xs px-1 py-0.5 rounded transition-colors bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 hover:bg-blue-200 dark:hover:bg-blue-900/50"
@@ -334,9 +289,7 @@ export default function DataTableGenerationView({
                                                                                 <button
                                                                                     onClick={() => {
                                                                                         // Open PDF viewer with the citation text
-                                                                                        if (onCitationClick) {
-                                                                                            onCitationClick(row.paper_id, citation.text);
-                                                                                        }
+                                                                                        onCitationClick(row.paper_id, citation.text);
                                                                                         setHighlightedPaper(row.paper_id);
                                                                                     }}
                                                                                     className="text-xs px-1.5 py-0.5 rounded transition-colors bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 hover:bg-blue-200 dark:hover:bg-blue-900/50"
@@ -437,6 +390,7 @@ export default function DataTableGenerationView({
                             messageId="datatable"
                             messageIndex={0}
                             highlightedPaper={highlightedPaper}
+                            onPaperClick={paper => onCitationClick(paper.id, "")}
                             onHighlightClear={() => setHighlightedPaper(null)}
                         />
                     </div>

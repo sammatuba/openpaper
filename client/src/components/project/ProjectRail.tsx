@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useParams, usePathname } from "next/navigation";
 import {
-    ExternalLink,
+    Maximize2,
     FileText,
     MessageCircle,
     MoreHorizontal,
@@ -107,14 +107,9 @@ function PaperRow({ paper, onNavigate }: { paper: PaperItem; onNavigate?: () => 
                     </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="start" onClick={(e) => e.stopPropagation()}>
-                    {paper.is_owner && (
-                        <DropdownMenuItem asChild>
-                            <Link href={`/paper/${paper.id}`}>
-                                <ExternalLink className="h-4 w-4" />
-                                Open full page
-                            </Link>
-                        </DropdownMenuItem>
-                    )}
+                    <DropdownMenuItem onSelect={() => { openPaper(paper, null, "focus"); onNavigate?.(); }}>
+                        <Maximize2 className="h-4 w-4" />Focus on paper
+                    </DropdownMenuItem>
                     {!isViewer && (
                         <DropdownMenuItem variant="destructive" onClick={handleUnlink}>
                             <Unlink className="h-4 w-4" />

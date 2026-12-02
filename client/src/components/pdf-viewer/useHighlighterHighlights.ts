@@ -4,7 +4,8 @@ import { fetchFromApi } from "@/lib/api";
 
 export function useHighlighterHighlights(
 	paperId: string,
-	readOnlyHighlights: Array<PaperHighlight> = []
+	readOnlyHighlights: Array<PaperHighlight> = [],
+	enabled = true
 ) {
 	const [highlights, setHighlights] = useState<Array<PaperHighlight>>([]);
 	const [selectedText, setSelectedText] = useState<string>("");
@@ -213,12 +214,13 @@ export function useHighlighterHighlights(
 
 	// Load highlights on mount or when readOnlyHighlights changes
 	useEffect(() => {
+		if (!enabled) return;
 		if (readOnlyHighlights.length > 0) {
 			setHighlights(readOnlyHighlights);
 		} else {
 			fetchHighlights();
 		}
-	}, [paperId, readOnlyHighlights.length, fetchHighlights]);
+	}, [paperId, readOnlyHighlights.length, fetchHighlights, enabled]);
 
 	// Reset interaction state when selectedText is cleared
 	useEffect(() => {

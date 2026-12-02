@@ -10,6 +10,7 @@ import {
     useRef,
     useState,
 } from "react";
+import type { ReaderMode } from "@/components/PaperReader";
 import { fetchFromApi, getProjectPaperFileUrl } from "@/lib/api";
 import { withTransition } from "@/lib/transition";
 import { isGone } from "@/lib/reads";
@@ -55,7 +56,9 @@ interface ProjectWorkspaceValue {
     openPaperIds: string[];
     activePaperId: string | null;
     readerSearchTerm: string | null;
-    openPaper: (paper: PaperItem, searchTerm?: string | null) => void;
+    readerMode: ReaderMode;
+    setReaderMode: (mode: ReaderMode) => void;
+    openPaper: (paper: PaperItem, searchTerm?: string | null, mode?: ReaderMode) => void;
     activatePaper: (paperId: string) => void;
     closePaper: (paperId: string) => void;
     closeReader: () => void;
@@ -112,6 +115,9 @@ export interface PendingDiscussion {
     tutor?: boolean;
 }
 
+type ReaderTabs = { ids: string[]; active: string | null; search: string | null; mode: ReaderMode };
+const EMPTY_READER: ReaderTabs = { ids: [], active: null, search: null, mode: "dock" };
+
 const NO_PAPERS: PaperItem[] = [];
 const NO_CONVERSATIONS: Conversation[] = [];
 const NO_IDS: string[] = [];
@@ -137,18 +143,19 @@ export function ProjectWorkspaceProvider({ projectId, children }: ProjectWorkspa
     const { papers, isLoading: isPapersLoading, error: papersError, refetch: refetchPapers, updatePaper } = useProjectPapers(projectId);
     const { conversations, isLoading: isConversationsLoading, refetch: refetchConversations } = useProjectConversations(projectId);
 
-    const [openPaperIds, setOpenPaperIds] = useState<string[]>([]);
-    const [activePaperId, setActivePaperId] = useState<string | null>(null);
-    const [readerSearchTerm, setReaderSearchTerm] = useState<string | null>(null);
+    const [tabs, setTabs] = useState<ReaderTabs>(EMPTY_READER);
+    const { ids: openPaperIds, active: activePaperId, search: readerSearchTerm, mode: readerMode } = tabs;
+    const setReaderMode = useCallback((mode: ReaderMode) => setTabs(current => ({ ...current, mode })), []);
     const [readerSelection, reportSelection] = useState<ReaderSelection | null>(null);
     const [crumb, setCrumb] = useState<string | null>(null);
     // Leave room for research work on a first visit. Honor an explicit desktop
     // preference; mobile never starts with a full-screen artifacts overlay.
-    const [rightPanel, setRightPanel] = useState<RightPanelMode>(() => {
+    const [requestedPanel, setRightPanel] = useState<RightPanelMode>(() => {
         if (typeof window === "undefined") return null;
         if (window.innerWidth < 768) return null;
         return localStorage.getItem("project-artifacts-collapsed") === "false" ? "artifacts" : null;
     });
+    const rightPanel = requestedPanel === "reader" && !openPaperIds.length ? null : requestedPanel;
     // Desktop rail collapse, persisted across sessions.
     const [railCollapsed, setRailCollapsed] = useState<boolean>(() => {
         if (typeof window === "undefined") return false;
@@ -199,41 +206,35 @@ export function ProjectWorkspaceProvider({ projectId, children }: ProjectWorkspa
         wasReadingPaper.current = rightPanel === "reader" && openPaperIds.length > 0;
     }, [rightPanel, openPaperIds.length]);
 
-    const openPaper = useCallback((paper: PaperItem, searchTerm: string | null = null) => {
+    const openPaper = useCallback((paper: PaperItem, searchTerm: string | null = null, mode: ReaderMode = "dock") => {
         if (!wasReadingPaper.current) paperOpener.current = document.activeElement as HTMLElement;
         withTransition(() => {
-            setOpenPaperIds((prev) => (prev.includes(paper.id) ? prev : [...prev, paper.id]));
-            setActivePaperId(paper.id);
-            setReaderSearchTerm(searchTerm);
+            setTabs(current => ({
+                ids: current.ids.includes(paper.id) ? current.ids : [...current.ids, paper.id],
+                active: paper.id, mode, search: searchTerm,
+            }));
             setRightPanel("reader");
         });
     }, []);
 
     const activatePaper = useCallback((paperId: string) => {
-        setActivePaperId(paperId);
-        // A manual tab switch shouldn't replay a stale citation search.
-        setReaderSearchTerm(null);
+        setTabs(current => ({ ...current, active: paperId, mode: "dock", search: null }));
         setRightPanel("reader");
     }, []);
 
     const closePaper = useCallback((paperId: string) => {
         withTransition(() => {
-            setOpenPaperIds((prev) => {
-                const next = prev.filter((id) => id !== paperId);
-                setActivePaperId((active) => (active === paperId ? (next[next.length - 1] ?? null) : active));
-                if (next.length === 0) {
-                    setRightPanel((mode) => (mode === "reader" ? null : mode));
-                }
-                return next;
+            setTabs(current => {
+                const ids = current.ids.filter(id => id !== paperId);
+                if (current.active !== paperId) return { ...current, ids };
+                return { ids, active: ids.at(-1) ?? null, mode: "dock", search: null };
             });
         });
     }, []);
 
     const closeReader = useCallback(() => {
         withTransition(() => {
-            setOpenPaperIds([]);
-            setActivePaperId(null);
-            setReaderSearchTerm(null);
+            setTabs(EMPTY_READER);
             setRightPanel((mode) => (mode === "reader" ? null : mode));
         });
     }, []);
@@ -394,6 +395,8 @@ export function ProjectWorkspaceProvider({ projectId, children }: ProjectWorkspa
         refetchConversations,
         openPaperIds: shown.openPaperIds,
         activePaperId,
+        readerMode,
+        setReaderMode,
         readerSearchTerm,
         readerSelection,
         reportSelection,
@@ -428,7 +431,7 @@ export function ProjectWorkspaceProvider({ projectId, children }: ProjectWorkspa
         projectId, project, isProjectLoading, projectError, refetchProject,
         papers, isPapersLoading, papersError, refetchPapers, updatePaper,
         conversations, isConversationsLoading, refetchConversations,
-        openPaperIds, activePaperId, readerSearchTerm, readerSelection,
+        openPaperIds, activePaperId, readerMode, readerSearchTerm, readerSelection,
         openPaper, activatePaper, closePaper, closeReader, refreshPaperUrl,
         crumb, rightPanel, briefSource, leaveBrief, openBrief, toggleBrief, closeBrief, toggleArtifacts, closeArtifacts, collapseArtifacts, railCollapsed, toggleRail,
         addPapersOpen, addPapersInitialView, openAddPapers, hasCollaborators,

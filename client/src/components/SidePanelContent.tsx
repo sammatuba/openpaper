@@ -79,8 +79,8 @@ interface SidePanelContentProps {
     handleCitationClick: (key: string, messageIndex: number) => void;
     userMessageReferences: string[];
     setUserMessageReferences: React.Dispatch<React.SetStateAction<string[]>>;
+    active?: boolean;
     startInTutor?: boolean;
-    isMobile: boolean;
     renderedHighlightPositions?: Map<string, RenderedHighlightPosition>;
     composeHighlightId?: string | null;
     onComposeHighlightDismiss?: (cancelledHighlightId?: string | null) => void;
@@ -116,8 +116,8 @@ export function SidePanelContent({
     handleCitationClick,
     userMessageReferences,
     setUserMessageReferences,
+    active = true,
     startInTutor,
-    isMobile,
     renderedHighlightPositions,
     composeHighlightId,
     onComposeHighlightDismiss,
@@ -256,43 +256,26 @@ export function SidePanelContent({
 
 
 
+    const [chatError, setChatError] = useState(false);
+    const [retryChat, setRetryChat] = useState(0);
+    const chatVisible = active && rightSideFunction === 'Chat';
     useEffect(() => {
-        if (!paperData) return;
-
-        // Initialize conversation once paper data is available
-        async function fetchConversation() {
-            let retrievedConversationId = null;
-            try {
-                const response = await fetchFromApi(`/api/paper/conversation?paper_id=${id}`, {
-                    method: 'GET',
-                });
-
-                if (response && response.id) {
-                    retrievedConversationId = response.id;
-                }
-                setConversationId(retrievedConversationId);
-            } catch (error) {
-                console.error('Error fetching conversation ID:', error);
-
-                try {
-
-                    if (!retrievedConversationId) {
-                        // If no conversation ID is returned, create a new one
-                        const newConversationResponse = await fetchFromApi(`/api/conversation/paper/${id}`, {
-                            method: 'POST',
-                        });
-                        retrievedConversationId = newConversationResponse.id;
-                    }
-
-                    setConversationId(retrievedConversationId);
-                } catch (error) {
-                    console.error('Error fetching conversation:', error);
-                }
-            }
+        if (!chatVisible || conversationId) return;
+        const controller = new AbortController();
+        const { signal } = controller;
+        async function openConversation() {
+            setChatError(false);
+            const latest = await fetchFromApi(`/api/paper/conversation?paper_id=${id}&allow_empty=true`, { signal });
+            if (signal.aborted) return;
+            const conversation = latest.id === null
+                ? await fetchFromApi(`/api/conversation/paper/${id}`, { method: 'POST', signal })
+                : latest;
+            if (!conversation.id) throw new Error('Missing paper conversation');
+            if (!signal.aborted) setConversationId(conversation.id);
         }
-
-        fetchConversation();
-    }, [paperData, id]);
+        openConversation().catch(() => { if (!signal.aborted) setChatError(true); });
+        return () => controller.abort();
+    }, [id, chatVisible, conversationId, retryChat]);
 
     useEffect(() => {
         if (user) {
@@ -499,7 +482,7 @@ export function SidePanelContent({
         const messageText = command ?? currentMessage;
         const messageReferences = command ? [] : userMessageReferences;
 
-        if (!messageText.trim() || isStreaming) return;
+        if (!conversationId || !messageText.trim() || isStreaming) return;
 
         setErrorState(null);
 
@@ -892,19 +875,18 @@ export function SidePanelContent({
         setNextMonday(date);
     }, []);
 
-    const heightClass = isMobile ? "h-[calc(100vh-128px)]" : "h-[calc(100vh-64px)]";
 
     return (
         <>
             <div className={rightSideFunction === 'Notes' ? 'flex-grow h-full overflow-hidden pr-[60px]' : 'hidden'}>
-                <PaperNotes key={id} paperId={id} active={rightSideFunction === 'Notes'} />
+                <PaperNotes key={id} paperId={id} active={active && rightSideFunction === 'Notes'} />
             </div>
             {
                 rightSideFunction !== 'Read' && (
                     <div className={rightSideFunction === 'Notes' ? 'hidden' : 'flex-grow h-full overflow-hidden pr-[60px]'}>
                         {
                             rightSideFunction === 'Annotations' && user && (
-                                <div className={`flex flex-col ${heightClass} overflow-y-auto`}>
+                                <div className={`flex flex-col h-full min-h-0 overflow-y-auto`}>
                                     <AnnotationsView
                                         annotations={annotations}
                                         highlights={highlights}
@@ -921,7 +903,7 @@ export function SidePanelContent({
                         }
                         {
                             rightSideFunction === 'Share' && paperData && (
-                                <div className={`flex flex-col ${heightClass} p-4 space-y-4`}>
+                                <div className={`flex flex-col h-full min-h-0 p-4 space-y-4`}>
                                     <h3 className="text-lg font-semibold">Share Paper</h3>
                                     {paperData.is_public ? (
                                         <div className="space-y-3">
@@ -971,7 +953,7 @@ export function SidePanelContent({
                         }
                         {
                             rightSideFunction === 'Overview' && paperData.summary && (
-                                <div className={`flex flex-col ${heightClass} md:px-2 overflow-y-auto m-2 relative animate-fade-in`}>
+                                <div className={`flex flex-col h-full min-h-0 md:px-2 overflow-y-auto m-2 relative animate-fade-in`}>
                                     {/* Paper Metadata Section */}
                                     <div className="prose dark:prose-invert !max-w-full text-sm">
                                         {paperData.title && (
@@ -1022,7 +1004,7 @@ export function SidePanelContent({
                         }
                         {
                             rightSideFunction === 'Audio' && (
-                                <div className={`flex flex-col ${heightClass} md:px-2 overflow-y-auto`}>
+                                <div className={`flex flex-col h-full min-h-0 md:px-2 overflow-y-auto`}>
                                     <AudioOverviewPanel
                                         paper_id={id}
                                         paper_title={paperData.title}
@@ -1032,8 +1014,11 @@ export function SidePanelContent({
                         }
                         {
                             rightSideFunction === 'Chat' && (
-                                <div className={`flex flex-col ${heightClass} overflow-y-auto`}>
+                                <div className={`flex flex-col h-full min-h-0 overflow-y-auto`}>
                                     <PaperMetadata paperData={paperData} />
+                                    {chatError && <div role="alert" className="flex items-center gap-2 p-2 text-sm">
+                                        Chat could not be opened.<Button size="sm" variant="outline" onClick={() => setRetryChat(value => value + 1)}>Retry</Button>
+                                    </div>}
                                     {/* Paper Chat Section */}
                                     <div
                                         className={`flex-1 overflow-y-auto space-y-2 transition-all duration-300 mt-2 ease-in-out ${isStreaming ? 'pb-24' : ''}`}
@@ -1243,7 +1228,7 @@ export function SidePanelContent({
                                                 ref={inputMessageRef}
                                                 placeholder={tutorMode ? "Answer the tutor, or ask to be taught this paper." : "Ask something about this paper."}
                                                 className="border-none bg-secondary dark:bg-secondary rounded-md resize-none hover:resize-y p-2 focus-visible:outline-none focus-visible:ring-0 shadow-none min-h-[2rem] max-h-32"
-                                                disabled={isStreaming || (creditUsage?.usagePercentage ?? 0) >= 100}
+                                                disabled={!conversationId || isStreaming || (creditUsage?.usagePercentage ?? 0) >= 100}
                                                 onKeyDown={(e) => {
                                                     if (e.key === 'Enter' && !e.shiftKey) {
                                                         e.preventDefault();

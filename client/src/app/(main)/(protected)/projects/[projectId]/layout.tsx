@@ -27,7 +27,7 @@ const loadAddPapers = () => import("@/components/project/AddPapersSheet").then(m
 // in-flight uploads persist across navigation within the project.
 function WorkspaceShell({ children }: { children: ReactNode }) {
     const {
-        project, projectError, projectDenied, uploadJobs, refetchPapers, railCollapsed, rightPanel, openPaperIds, addPapersOpen,
+        project, projectError, projectDenied, papers, activePaperId, readerMode, uploadJobs, refetchPapers, railCollapsed, rightPanel, openPaperIds, addPapersOpen,
         closeReader, closeBrief, closeArtifacts, setAddPapersOpen,
     } = useProjectWorkspace();
 
@@ -38,6 +38,7 @@ function WorkspaceShell({ children }: { children: ReactNode }) {
     // A project that cannot be shown: the rail, the panels and the sheet are
     // unmounted, so nothing they had loaded stays on screen or in the page.
     const denied = projectDenied;
+    const focusedReader = !denied && rightPanel === "reader" && readerMode !== "dock" && papers.some(paper => paper.id === activePaperId);
     useEffect(() => {
         if (!ready) return;
         const connection = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
@@ -61,11 +62,11 @@ function WorkspaceShell({ children }: { children: ReactNode }) {
             <ProjectHeader />
             <div className="flex min-h-0 flex-1">
                 {!railCollapsed && !denied && (
-                    <aside className="hidden border-r md:flex">
+                    <aside className={focusedReader ? "hidden" : "hidden border-r md:flex"}>
                         <ProjectRail />
                     </aside>
                 )}
-                <main className="flex min-w-0 flex-1 flex-col overflow-hidden">
+                <main className={focusedReader ? "hidden" : "flex min-w-0 flex-1 flex-col overflow-hidden"}>
                     <WorkspaceBar />
                     {uploadJobs.length > 0 && !denied && (
                         <div className="shrink-0 px-4 pt-3">
