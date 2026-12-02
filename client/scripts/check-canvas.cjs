@@ -81,6 +81,10 @@ function fixturePdf() {
                 if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
                 let body = [], status = 200;
                 if (url === '/api/auth/me') body = { success: true, user: { id: control.user, name: 'Researcher', email: 'local@example.org', is_active: true, is_blocked: false } };
+                else if (url.endsWith('/investigation/connection-check')) {
+                    assert.equal(request.postDataJSON().reasoning, 'Repeated observations share a source.');
+                    body = { question: 'How would independently collected observations change the inference?' };
+                }
                 else if (url === '/api/subscription/usage') body = { limits: { knowledge_base_size: 100, paper_uploads: 100, chat_credits_weekly: 100, projects: 10 }, usage: { knowledge_base_size: 0, paper_uploads: 0, chat_credits_used: 0, projects: 1 } };
                 else if (url === '/api/projects') body = [project];
                 else if (url === `/api/projects/${ID}`) { status = control.projectStatus; control.projectLog.push(status); body = status === 200 ? { ...project, role: control.role || project.role } : { message: 'Synthetic failure' }; }
@@ -140,6 +144,57 @@ function fixturePdf() {
             const active = () => page.evaluate(() => (document.activeElement?.getAttribute('aria-label') || document.activeElement?.textContent || '').trim());
             const ALL = { question: 1, claim: 2 + MORE, finding: 4 + MORE, paper: 2, section: 1 + T.length };
 
+            {
+                // Start with a small board so both ends of a real drop are visible, even on a phone.
+                control.papers = [];
+                control.investigation = { ...empty, case: full.case, claims: [full.claims[0]], findings: [full.findings[0]],
+                    positions: { [`claim:${C1}`]: {x: 32, y: 145}, [`finding:${F1}`]: {x: 32, y: 270} } };
+                await page.goto(home);
+                const card = node('finding', F1), target = node('claim', C1);
+                await card.waitFor();
+                const center = async item => {
+                    const box = await item.boundingBox();
+                    return {x:box.x + box.width / 2, y:box.y + box.height / 2};
+                };
+                const touch = width === 390 ? await context.newCDPSession(page) : null;
+                if (touch) await touch.send('Emulation.setTouchEmulationEnabled', {enabled:true});
+                async function dragCard(start, end) {
+                    if (touch) {
+                        await touch.send('Input.dispatchTouchEvent', {type:'touchStart', touchPoints:[start]});
+                        await touch.send('Input.dispatchTouchEvent', {type:'touchMove', touchPoints:[end]});
+                        await touch.send('Input.dispatchTouchEvent', {type:'touchEnd', touchPoints:[]});
+                    } else {
+                        await page.mouse.move(start.x,start.y); await page.mouse.down();
+                        await page.mouse.move(end.x,end.y,{steps:9}); await page.mouse.up();
+                    }
+                }
+                const start = await center(card);
+                await dragCard(start, {x:start.x+18, y:start.y+12});
+                await page.getByRole('button',{name:'Save investigation'}).click();
+                await page.getByRole('status').filter({hasText:'Saved'}).first().waitFor();
+                assert.ok(control.investigation.positions[`finding:${F1}`].x > 32, 'drop stores a world-space position');
+                await page.reload();
+                await card.waitFor();
+                const savedX = control.investigation.positions[`finding:${F1}`].x;
+                assert.equal(await card.evaluate(el=>parseFloat(el.style.left)),savedX);
+                await dragCard(await center(card), await center(target));
+                const dropDialog = page.getByRole('dialog',{name:'Connect evidence'});
+                await dropDialog.waitFor();
+                await dropDialog.getByRole('button',{name:'Cancel'}).click();
+                assert.equal(await card.evaluate(el=>parseFloat(el.style.left)),savedX,'a link gesture preserves layout');
+                if (touch) await touch.detach();
+                await card.press('Shift+ArrowRight');
+                assert.equal(await card.evaluate(el=>parseFloat(el.style.left)),savedX+24);
+                await canvas.getByRole('button',{name:'Restore automatic layout'}).click();
+                assert.notEqual(await card.evaluate(el=>parseFloat(el.style.left)),savedX+24);
+                if (process.env.OPENPAPER_GESTURE_CHECK_ONLY) {
+                    assert.deepEqual(errors, []);
+                    console.log(width + 'px drag, persisted layout, drop-to-connect, cancel, keyboard move and reset passed');
+                    await context.close(); continue;
+                }
+                control.puts.length = 0;
+                control.papers = papers;
+            }
             // A long research question must leave its claim editor and submit button reachable on phones.
             control.investigation = { ...full, case: { ...full.case, question: 'Question '.repeat(2000) } };
             // Author one competing claim and connect the same finding in both directions.
@@ -160,7 +215,12 @@ function fixturePdf() {
             assert.equal(await dialog.getByRole('button', { name: 'Add connection' }).isDisabled(), true);
             await dialog.getByRole('button', { name: 'Qualifies', exact: true }).click();
             const reason = 'Repeated observations share a source.';
-            await dialog.getByLabel('Reasoning').fill(reason);
+            await dialog.getByLabel('Reasoning', {exact:true}).fill(reason);
+            assert.equal(await dialog.getByRole('button', {name:'Add connection'}).isDisabled(), true);
+            await dialog.getByRole('button', {name:'Ask AI for a follow-up'}).click();
+            await dialog.getByText('How would independently collected observations change the inference?').waitFor();
+            const reflection = 'Independent sources would test whether this is a sampling effect.';
+            await dialog.getByLabel('Refine your reasoning').fill(reflection);
             await noOverflow('Connect evidence');
             await page.screenshot({ path: path.join(shots, `connect-evidence-${width}.png`) });
             await dialog.getByRole('button', { name: 'Add connection' }).click();
@@ -170,7 +230,7 @@ function fixturePdf() {
             await page.getByRole('button', { name: 'Save investigation' }).click();
             await page.getByRole('status').filter({ hasText: 'Saved' }).first().waitFor();
             const claimId = control.investigation.claims.find(c => c.statement === statement).id;
-            assert.ok(control.investigation.relations.some(r => r.claim_id === claimId && r.finding_id === F1 && r.relation === 'qualifies' && r.rationale === reason));
+            assert.ok(control.investigation.relations.some(r => r.claim_id === claimId && r.finding_id === F1 && r.relation === 'qualifies' && r.rationale === reason + "\n\n" + reflection));
             await page.reload();
             await press(node('finding', F1));
             await detail.getByRole('button', { name: 'Connect to a claim' }).click();

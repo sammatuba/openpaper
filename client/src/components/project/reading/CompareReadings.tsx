@@ -10,6 +10,8 @@ import { useInvestigation } from "../InvestigationProvider";
 import { useProjectWorkspace } from "../ProjectWorkspaceProvider";
 import { newId, useCanEdit } from "../investigation/shared";
 
+import { ConnectionReasoning, blankReasoning, connectionRationale, type ReasoningDraft } from "../investigation/ConnectionReasoning";
+
 type Paper = { id: string; title?: string | null };
 const fields = [["did", "Method"], ["observed", "Result"], ["leaves_open", "Limits"]] as const;
 
@@ -50,6 +52,7 @@ function Comparison({ first, second, onClose }: { first: Paper; second: Paper; o
     const [attempt, setAttempt] = useState(0);
     const [statement, setStatement] = useState("");
     const [links, setLinks] = useState<Record<string, Relation["relation"] | "">>({});
+    const [reasons, setReasons] = useState<Record<string, ReasoningDraft>>({});
     const [handedOff, setHandedOff] = useState(false);
     const base = `/projects/${projectId}`;
     useEffect(() => {
@@ -75,14 +78,15 @@ function Comparison({ first, second, onClose }: { first: Paper; second: Paper; o
         return !finding.archived && paper ? [{ ...finding, paperTitle: paper.title || "Untitled paper" }] : [];
     });
     const selected = findings.filter(f => links[f.id]);
+    const unfinished = selected.some(f => !connectionRationale(reasons[f.id]));
     const atLimit = doc.claims.length >= 100 || doc.relations.length + selected.length > 1000;
     function draftClaim() {
-        if (!loaded || !canEdit || !statement.trim() || atLimit || handedOff) return;
+        if (!loaded || !canEdit || !statement.trim() || unfinished || atLimit || handedOff) return;
         setHandedOff(true);
         const id = newId();
         const relations = selected.flatMap(finding => {
             const relation = links[finding.id];
-            return relation ? [{ id: newId(), claim_id: id, finding_id: finding.id, relation, rationale: "" }] : [];
+            return relation ? [{ id: newId(), claim_id: id, finding_id: finding.id, relation, rationale: connectionRationale(reasons[finding.id]) }] : [];
         });
         update(draft => {
             draft.claims.push({ id, statement: statement.trim(), reasoning: "", caveats: "", archived: false });
@@ -119,14 +123,21 @@ function Comparison({ first, second, onClose }: { first: Paper; second: Paper; o
                 <p className="text-xs text-muted-foreground">This comparison stays on this page until you leave.{canEdit && " To keep your statement, review it as a project claim and save it in Overview."}</p>
                 {canEdit && <>
                     {findings.length > 0 && <fieldset className="space-y-2"><legend className="text-sm font-medium">Link findings to this claim</legend>
-                        {findings.map(f => <label key={f.id} className="flex flex-wrap items-center justify-between gap-2 text-sm"><span>{f.paperTitle} &mdash; {f.label}</span>
-                            <select className="rounded border bg-background p-1" value={links[f.id] || ""} onChange={e => setLinks(prev => ({ ...prev, [f.id]: e.target.value as Relation["relation"] | "" }))}>
+                        {findings.map(f => <div key={f.id} className="space-y-2"><label className="flex flex-wrap items-center justify-between gap-2 text-sm"><span>{f.paperTitle} &mdash; {f.label}</span>
+                            <select className="rounded border bg-background p-1" value={links[f.id] || ""} onChange={e => {
+                                const kind = e.target.value as Relation["relation"] | "";
+                                setLinks(prev => ({ ...prev, [f.id]: kind }));
+                                setReasons(prev => ({ ...prev, [f.id]: blankReasoning }));
+                            }}>
                                 <option value="">Unlinked</option><option value="supports">Supports</option><option value="challenges">Challenges</option><option value="qualifies">Qualifies</option>
                             </select>
-                        </label>)}
+                        </label>
+                            {links[f.id] && <ConnectionReasoning claim={statement} finding={f} kind={links[f.id] as Relation["relation"]}
+                                draft={reasons[f.id] ?? blankReasoning} onChange={value => setReasons(prev => ({ ...prev, [f.id]: value }))} />}
+                        </div>)}
                     </fieldset>}
                     {atLimit && <p role="status">The project has reached its claim or relationship limit.</p>}
-                    <Button disabled={!loaded || !statement.trim() || atLimit || handedOff} onClick={draftClaim}>Review claim in Overview</Button>
+                    <Button disabled={!loaded || !statement.trim() || unfinished || atLimit || handedOff} onClick={draftClaim}>Review claim in Overview</Button>
                 </>}
             </>}
     </div>;

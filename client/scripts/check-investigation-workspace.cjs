@@ -154,7 +154,11 @@ const sha=text=>createHash('sha256').update(text).digest('hex');
    await workspace.getByLabel('Setup: task',{exact:true}).nth(index).fill(item.setup.task);
    await workspace.getByLabel('Relate to claim').nth(index).selectOption(claimId);
    const article=workspace.locator('article').nth(index);
-   await article.getByLabel('Relationship type').last().selectOption(item.relation_to_claim);
+   const connection=page.getByRole('dialog',{name:'Connect evidence'});
+   await connection.getByRole('button',{name:new RegExp("^"+item.relation_to_claim+"$","i")}).click();
+   await connection.getByLabel('Reasoning',{exact:true}).fill('The measured result bears on the prediction.');
+   await connection.getByLabel('Refine your reasoning').fill('Check the task family before generalizing.');
+   await connection.getByRole('button',{name:'Add connection'}).click();
    await article.getByLabel('Select for comparison').check();
   }
   await workspace.getByLabel('Candidate reconciliation (our interpretation)').fill(fixture.reconciliation);

@@ -27,6 +27,12 @@ type SurfaceProps<T extends SurfaceNode> = {
     width: number;
     height: number;
     nodes: readonly T[];
+    nodeDrag?: {
+        label: (node: T) => string;
+        canConnect: (from: T, to: T) => boolean;
+        move: (node: T, position: Point) => void;
+        connect: (from: T, to: T) => void;
+    };
     /** Nodes the arrow keys move between; all of them when not given. */
     navigable?: (node: T) => boolean;
     /** Kept in view when the surface is resized (a selection whose detail opens beside it). */
@@ -54,7 +60,7 @@ export const surfaceControl = "inline-flex h-7 min-w-7 items-center justify-cent
 
 const reducedMotion = () => typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-export function Surface<T extends SurfaceNode>({ width, height, nodes, navigable, revealed, initial, onLeave, toolbar, fitLabel, handle, attributes, className, children }: SurfaceProps<T>) {
+export function Surface<T extends SurfaceNode>({ width, height, nodes, nodeDrag, navigable, revealed, initial, onLeave, toolbar, fitLabel, handle, attributes, className, children }: SurfaceProps<T>) {
     const byKey = useMemo(() => new Map(nodes.map(node => [node.key, node])), [nodes]);
 
     const root = useRef<HTMLDivElement>(null);
@@ -218,16 +224,33 @@ export function Surface<T extends SurfaceNode>({ width, height, nodes, navigable
     const drag = useRef<{ start: Point; moved: boolean } | null>(null);
     const swallowClick = useRef(false);
     const capture = (id: number) => { try { backdrop.current?.setPointerCapture(id); } catch { /* the pointer is already gone */ } };
+    const card = useRef<T | undefined>(undefined);
+    const ghost = useRef<HTMLDivElement>(null);
+    const over = useRef<HTMLElement | null>(null);
+    const clearPreview = () => {
+        if (over.current) delete over.current.dataset.dropTarget;
+        over.current = null;
+        if (ghost.current) ghost.current.hidden = true;
+        card.current = undefined;
+    };
+    const dropTarget = (point: Point) => {
+        const element = document.elementFromPoint(point.x, point.y)?.closest<HTMLElement>("[data-map-key]");
+        if (!element || !layer.current?.contains(element)) return;
+        const target = byKey.get(element.dataset.mapKey || "");
+        if (target && card.current && nodeDrag?.canConnect(card.current, target)) return { element, target };
+    };
     const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
         if (event.pointerType === "mouse" && event.button !== 0) return;
         const point = { x: event.clientX, y: event.clientY };
         pointers.current.set(event.pointerId, point);
         if (pointers.current.size === 1) {
+            card.current = nodeDrag ? nodeOf(event.target) : undefined;
             drag.current = { start: point, moved: false };
             // A press on the background can only be a drag, so it holds the pointer at once
             // and its release is seen wherever it happens.
             if (event.target === backdrop.current) capture(event.pointerId);
         } else if (drag.current) {
+            clearPreview();
             drag.current.moved = true;
             for (const id of pointers.current.keys()) capture(id);
         }
@@ -249,6 +272,17 @@ export function Surface<T extends SurfaceNode>({ width, height, nodes, navigable
         }
         pointers.current.set(event.pointerId, point);
         const now = camera.current;
+        if (pointers.current.size === 1 && card.current && nodeDrag && ghost.current) {
+            const target = dropTarget(point);
+            if (over.current) delete over.current.dataset.dropTarget;
+            over.current = target?.element ?? null;
+            if (over.current) over.current.dataset.dropTarget = "true";
+            const box = viewport.current!.getBoundingClientRect();
+            ghost.current.hidden = false;
+            ghost.current.textContent = target ? "Connect evidence" : nodeDrag.label(card.current);
+            ghost.current.style.transform = `translate(${point.x - box.left + 10}px, ${point.y - box.top + 12}px)`;
+            return;
+        }
         if (pointers.current.size === 1) {
             move({ ...now, x: now.x + point.x - previous.x, y: now.y + point.y - previous.y });
             return;
@@ -261,7 +295,19 @@ export function Surface<T extends SurfaceNode>({ width, height, nodes, navigable
         const zoomed = zoomAt(now, { x: was.x - rect.left, y: was.y - rect.top }, now.zoom * Math.hypot(point.x - other.x, point.y - other.y) / spread);
         move({ ...zoomed, x: zoomed.x + is.x - was.x, y: zoomed.y + is.y - was.y });
     };
-    const onPointerEnd = (event: ReactPointerEvent<HTMLDivElement>) => release(event.pointerId, true);
+    const onPointerEnd = (event: ReactPointerEvent<HTMLDivElement>) => {
+        const state = drag.current;
+        if (event.type === "pointerup" && pointers.current.has(event.pointerId) && pointers.current.size === 1 && card.current && nodeDrag && state?.moved) {
+            const point = { x: event.clientX, y: event.clientY };
+            const rect = viewport.current!.getBoundingClientRect();
+            if (point.x >= rect.left && point.x < rect.right && point.y >= rect.top && point.y < rect.bottom) {
+                const target = dropTarget(point);
+                if (target) nodeDrag.connect(card.current, target.target);
+                else nodeDrag.move(card.current, { x: card.current.x + (point.x - state.start.x) / camera.current.zoom, y: card.current.y + (point.y - state.start.y) / camera.current.zoom });
+            }
+        }
+        release(event.pointerId, true);
+    };
     function release(id: number, clicked = false) {
         if (!pointers.current.delete(id) || pointers.current.size) return;
         if (clicked && drag.current?.moved) {
@@ -269,6 +315,7 @@ export function Surface<T extends SurfaceNode>({ width, height, nodes, navigable
             swallowClick.current = true;
             setTimeout(() => { swallowClick.current = false; }, 0);
         }
+        clearPreview();
         drag.current = null;
         if (backdrop.current) delete backdrop.current.dataset.dragging;
     }
@@ -295,6 +342,10 @@ export function Surface<T extends SurfaceNode>({ width, height, nodes, navigable
         if (from) {
             // Arrow keys walk the surface by position: along a column, or across to the nearest neighbour.
             event.preventDefault();
+            if (event.shiftKey && nodeDrag) {
+                nodeDrag.move(from, { x: from.x + (direction === "left" ? -24 : direction === "right" ? 24 : 0), y: from.y + (direction === "up" ? -24 : direction === "down" ? 24 : 0) });
+                return;
+            }
             const next = neighbour(navigable ? nodes.filter(navigable) : nodes, from, direction);
             if (next) layer.current?.querySelector<HTMLElement>(`[data-map-key="${CSS.escape(next.key)}"]`)?.focus({ preventScroll: true });
         } else if (event.key === "+" || event.key === "=") { event.preventDefault(); zoomBy(BUTTON_STEP); }
@@ -329,6 +380,7 @@ export function Surface<T extends SurfaceNode>({ width, height, nodes, navigable
                 <div ref={layer} className="absolute left-0 top-0 origin-top-left" style={{ width, height }}>
                     {children}
                 </div>
+                <div ref={ghost} hidden aria-hidden className="pointer-events-none absolute left-0 top-0 max-w-52 truncate rounded-md border border-blue-400 bg-card px-3 py-2 text-xs font-semibold shadow-lg" />
             </div>
         </div>
     );

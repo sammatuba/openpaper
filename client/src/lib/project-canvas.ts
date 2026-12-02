@@ -2,8 +2,7 @@ import type { Investigation, Relation } from './investigation';
 
 // Layout of the project canvas: the whole investigation on one surface.
 // Columns run left to right: the question and the draft's sections, the claims,
-// the findings, the papers. Pure geometry: no DOM, no storage, no network, and
-// nothing hand-placed. The same document and papers always give the same map.
+// the findings, the papers. Pure geometry: no DOM, no storage, no network, with optional saved card positions. The same document and papers always give the same map.
 
 export type CanvasKind = 'question' | 'section' | 'claim' | 'finding' | 'paper';
 
@@ -61,7 +60,8 @@ export const canvasKey = (kind: CanvasKind, ref: string) => `${kind}:${ref}`;
 const middle = (node: CanvasNode) => node.y + node.h / 2;
 // Always drawn from the left node's right edge to the right node's left edge.
 function curve(kind: CanvasEdgeKind, from: CanvasNode, to: CanvasNode, shift = 0): CanvasEdge {
-    const x1 = from.x + from.w, y1 = middle(from) + shift, x2 = to.x, y2 = middle(to) + shift, bend = (x2 - x1) / 2;
+    const rightward = from.x + from.w / 2 <= to.x + to.w / 2;
+    const x1 = rightward ? from.x + from.w : from.x, y1 = middle(from) + shift, x2 = rightward ? to.x : to.x + to.w, y2 = middle(to) + shift, bend = (x2 - x1) / 2;
     return { key: `${kind}:${from.key}>${to.key}`, kind, from: from.key, to: to.key, path: `M${x1},${y1} C${x1 + bend},${y1} ${x2 - bend},${y2} ${x2},${y2}` };
 }
 
@@ -169,6 +169,10 @@ export function projectCanvas(doc: Investigation, papers: readonly CanvasPaper[]
     for (const paper of paperNodes) paper.captured = findingsOf.get(paper)?.length ?? 0;
     settle(paperNodes, paper => findingsOf.get(paper) || []);
 
+    for (const node of nodes) {
+        const position = doc.positions?.[node.key];
+        if (position) Object.assign(node, position);
+    }
     const edges: CanvasEdge[] = [];
     const seen = new Set<string>();
     const across = (kind: CanvasEdgeKind, from: CanvasNode, to: CanvasNode, shift = 0) => {

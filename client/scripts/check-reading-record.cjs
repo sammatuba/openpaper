@@ -488,7 +488,9 @@ const backing = record => ({ answered: KEYS.filter(key => record.answers[key].te
             assert.ok(await compare.getByText(/Lines 1-1/i).count() > 0);
             await compare.getByLabel(/Scaling study.*Accuracy result/).selectOption('supports');
             await compare.getByLabel(/Replication study.*Accuracy result/).selectOption('challenges');
-            await compare.getByRole('textbox').fill('The effect differs across the two evaluations.');
+            await compare.getByRole('textbox').first().fill('The effect differs across the two evaluations.');
+            for (const box of await compare.getByLabel('Reasoning',{exact:true}).all()) await box.fill('The outcome differs by task.');
+            for (const box of await compare.getByLabel('Refine your reasoning').all()) await box.fill('A matched evaluation would distinguish the causes.');
             await compare.getByRole('button', { name: 'Review claim in Overview' }).click();
             await page.waitForURL(/overview\?claim=/);
             await main.locator('[id^="claim-"]').first().waitFor();

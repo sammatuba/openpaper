@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { RefObject } from "react";
-import { ArrowRight, BookOpen, CheckCircle2, FileText, Link2, Map as MapIcon, PenLine, X } from "lucide-react";
+import { ArrowRight, BookOpen, CheckCircle2, FileText, FlaskConical, GitBranch, CircleHelp, RotateCcw, Link2, Map as MapIcon, PenLine, X } from "lucide-react";
 import { readingLine } from "@/lib/reading";
 import type { ReadingStatus } from "@/lib/reading";
 import { useReadings } from "@/components/project/reading/ReadingsProvider";
@@ -22,7 +22,8 @@ import { useProjectWorkspace } from "@/components/project/ProjectWorkspaceProvid
 import { useInvestigation } from "@/components/project/InvestigationProvider";
 import { EmptyState, RELATIONS, RELATION_KINDS, RelationTag, useCanEdit } from "@/components/project/investigation/shared";
 
-import { ConnectionDialog, NewCanvasClaim } from "./BoardEditors";
+import { ConnectionDialog } from "../investigation/ConnectionDialog";
+import { NewCanvasClaim } from "./BoardEditors";
 
 // Where the camera was and what was selected, per project, for the signed-in session only: the next
 // user of this tab starts with their own view. Numbers and ids: no research text is kept here.
@@ -85,6 +86,10 @@ function Tally({ tally }: { tally: Record<Relation["relation"], number> }) {
     if (!total) return <span className="text-[11px] font-normal opacity-70">No evidence linked</span>;
     return (
         <span className="flex items-center gap-2.5">
+            <span aria-hidden className="flex h-1.5 w-14 overflow-hidden rounded-full bg-muted">
+                {RELATION_KINDS.filter(kind => tally[kind]).map(kind => <span key={kind} style={{ flexGrow: tally[kind] }}
+                    className={kind === "supports" ? "bg-emerald-500" : kind === "challenges" ? "bg-red-500" : "bg-amber-500"} />)}
+            </span>
             {RELATION_KINDS.map(kind => {
                 if (!tally[kind]) return null;
                 const Icon = RELATIONS[kind].icon;
@@ -101,7 +106,7 @@ const tallyWords = (tally: Record<Relation["relation"], number>) => {
 
 export function ProjectCanvas() {
     const { projectId, project, papers, isProjectLoading, isPapersLoading, papersError, projectError, openPaper, openAddPapers } = useProjectWorkspace();
-    const { document: current, status, loaded } = useInvestigation();
+    const { document: current, status, loaded, update } = useInvestigation();
     const readings = useReadings();
     // On a return visit the last saved copy is drawn while the current one loads.
     // Subscribed, so a copy that is dropped (a refusal arriving late) leaves the screen without waiting for another render.
@@ -197,7 +202,10 @@ export function ProjectCanvas() {
             <section aria-label="Project canvas" className="mx-auto w-full max-w-2xl px-4 py-10 sm:px-6">
                 {heading}
                 <EmptyState icon={MapIcon} title="Nothing to map yet">
-                    <p>The canvas draws the question, the claims, the findings linked to them, the papers they come from and the draft. It fills in as you work.</p>
+                    <div aria-hidden className="flex items-center gap-2 text-blue-600 dark:text-blue-400">
+                        <CircleHelp className="h-8 w-8" /><span className="h-px w-8 bg-border" /><GitBranch className="h-6 w-6" /><span className="h-px w-8 bg-border" /><FlaskConical className="h-6 w-6 text-emerald-600" />
+                    </div>
+                    <p>What are you investigating? Start with a question, then connect a finding to a claim.</p>
                     <div className="flex flex-wrap gap-2">
                         <Button asChild size="sm"><Link href={`${base}/overview`}>Start with the question<ArrowRight aria-hidden className="h-4 w-4" /></Link></Button>
                         {newClaim}
@@ -222,6 +230,7 @@ export function ProjectCanvas() {
             if (from && !to && event.key === "Escape") { event.preventDefault(); cancelConnection(); }
         }}>
             {heading}
+            {loaded && canEdit && !from && <p className="border-b px-3 py-1 text-xs text-muted-foreground">Drag cards to arrange them. Drop a finding on a claim to connect. <span className="sr-only">Use Shift and the arrow keys to move a focused card, or select a card for connection actions.</span></p>}
             {from && <div className="flex shrink-0 items-center gap-3 border-b bg-blue-50 px-3 py-2 text-blue-950 dark:bg-blue-950 dark:text-blue-100">
                 <Link2 aria-hidden className="h-4 w-4 shrink-0" />
                 <div role="status" className="min-w-0 flex-1">
@@ -235,6 +244,16 @@ export function ProjectCanvas() {
                 width={layout.width}
                 height={layout.height}
                 nodes={layout.nodes}
+                nodeDrag={loaded && canEdit && !from ? {
+                    label: node => node.label,
+                    canConnect: (a, b) => (a.kind === "claim" && b.kind === "finding") || (a.kind === "finding" && b.kind === "claim"),
+                    connect: (a, b) => { select(a.key); setConnection({ from: a.key, to: b.key }); },
+                    move: (node, point) => {
+                        const bound = (n: number) => Math.max(0, Math.min(100000, Math.round(n)));
+                        const position = { x: bound(point.x), y: bound(point.y) };
+                        update(draft => { (draft.positions ??= {})[node.key] = position; });
+                    },
+                } : undefined}
                 revealed={selected}
                 navigable={from ? node => byKey.get(node.key)?.kind === targetKind : undefined}
                 initial={viewOf(session, projectId)?.camera}
@@ -242,7 +261,7 @@ export function ProjectCanvas() {
                 fitLabel="Fit canvas to view"
                 attributes={ATTRIBUTES}
                 className="min-h-0 flex-1 [&_[data-map-viewport]]:bg-[radial-gradient(var(--border)_1px,transparent_1px)] [&_[data-map-viewport]]:[background-size:16px_16px]"
-                toolbar={<><p className="mr-auto min-w-0 truncate px-1 text-xs text-muted-foreground">{plural(count("claim"), "claim")} · {plural(count("finding"), "finding")} · {plural(count("paper"), "paper")}{count("paper") > 0 && readings.loaded && <span data-canvas-reading={`${readPapers}/${count("paper")}`}>, {readPapers} read</span>}{count("paper") > 0 && <span data-canvas-grounding={`${drawnPapers}/${count("paper")}`}>, {drawnPapers} with findings</span>} · {plural(count("section"), "draft section")}{stale && <> · {stale}</>}</p>{!from && newClaim}</>}
+                toolbar={<><p className="mr-auto min-w-0 truncate px-1 text-xs text-muted-foreground">{plural(count("claim"), "claim")} · {plural(count("finding"), "finding")} · {plural(count("paper"), "paper")}{count("paper") > 0 && readings.loaded && <span data-canvas-reading={`${readPapers}/${count("paper")}`}>, {readPapers} read</span>}{count("paper") > 0 && <span data-canvas-grounding={`${drawnPapers}/${count("paper")}`}>, {drawnPapers} with findings</span>} · {plural(count("section"), "draft section")}{stale && <> · {stale}</>}</p>{loaded && canEdit && !from && !!Object.keys(doc.positions ?? {}).length && <Button size="sm" variant="ghost" title="Restore automatic layout" aria-label="Restore automatic layout" onClick={() => update(draft => { delete draft.positions; })}><RotateCcw aria-hidden className="h-4 w-4" /></Button>}{!from && newClaim}</>}
             >
                 <CanvasEdges edges={layout.edges} drafts={drafts} width={layout.width} height={layout.height} selectedKey={selected?.key ?? ""} />
                 {layout.nodes.map(node => <Node key={node.key} node={node} selected={node.key === selected?.key} onSelect={from ? pickNode : select} picking={!!from} eligible={!from || node.kind === targetKind} reading={node.kind === "paper" && readings.loaded ? (readings.byPaper.get(node.ref)?.status ?? "not_started") : undefined} />)}
@@ -269,8 +288,9 @@ const Node = memo(function Node({ node, selected, onSelect, picking, eligible, r
             data-map-node={node.kind}
             data-map-key={node.key}
             disabled={!eligible}
-            className={cn(nodeClass(node.kind, selected, node.captured === 0), picking && (eligible ? "cursor-crosshair border-dashed border-current" : !selected && "opacity-40"))}
+            className={cn(nodeClass(node.kind, selected, node.captured === 0), "data-[drop-target=true]:ring-4 data-[drop-target=true]:ring-emerald-500", picking && (eligible ? "cursor-crosshair border-dashed border-current" : !selected && "opacity-40"))}
             style={{ left: node.x, top: node.y, width: node.w, height: node.h }}
+            title={node.label}
             aria-pressed={selected}
             data-captured={node.captured ?? undefined}
             data-reading={reading}
@@ -278,7 +298,8 @@ const Node = memo(function Node({ node, selected, onSelect, picking, eligible, r
             // A click with no pointer behind it came from the keyboard (Enter or Space).
             onClick={event => onSelect(selected ? null : node.key, event.detail === 0)}
         >
-            {(node.kind === "claim" || node.kind === "finding") && <span aria-hidden className="text-[10px] font-semibold leading-none tracking-wide opacity-70">{node.name}</span>}
+            {(node.kind === "claim" || node.kind === "finding") && <span aria-hidden className="flex items-center gap-1 text-[10px] font-semibold leading-none tracking-wide opacity-80">{node.kind === "claim" ? <GitBranch size={13} /> : <FlaskConical size={13} />}{node.name}</span>}
+            {node.kind === "question" && <CircleHelp aria-hidden className="mt-0.5 h-5 w-5 shrink-0" />}
             {node.kind === "paper" && (reading === "read"
                 ? <CheckCircle2 aria-hidden className="h-3.5 w-3.5 shrink-0 text-green-700 dark:text-green-400" />
                 : <FileText aria-hidden className={cn("h-3.5 w-3.5 shrink-0", reading === "reading" ? "text-blue-600" : "text-muted-foreground")} />)}

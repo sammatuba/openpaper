@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Finding, Relation, Source, investigationRequest } from "@/lib/investigation";
+import { ConnectionDialog } from "./ConnectionDialog";
 import { FindingPassage } from "./FindingPassage";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -518,7 +519,7 @@ export function EvidenceView() {
                                 </label>
                                 <select id={ids + "f-claim"} className={selectClass} value={filterClaim} onChange={event => setClaimChoice(event.target.value)}>
                                     <option value="">All claims</option>
-                                    {doc.claims.map(claim => (
+                                    {doc.claims.filter(claim => !claim.archived).map(claim => (
                                         <option key={claim.id} value={claim.id}>
                                             {claimName(claim.statement)}
                                         </option>
@@ -709,15 +710,9 @@ function FindingCard({ finding, expanded, fresh, selected, inspected, onToggle, 
             if (target) change(target);
         });
 
-    function relate(claimId: string) {
-        if (!claimId) return;
-        update(d => {
-            const exists = d.relations.some(
-                relation => relation.claim_id === claimId && relation.finding_id === finding.id && relation.relation === "supports",
-            );
-            if (!exists) d.relations.push({ id: newId(), claim_id: claimId, finding_id: finding.id, relation: "supports", rationale: "" });
-        });
-    }
+    const [connecting, setConnecting] = useState("");
+    const target = doc.claims.find(claim => claim.id === connecting && !claim.archived);
+    const chooser = useRef<HTMLSelectElement>(null);
 
     return (
         <article id={"finding-" + finding.id} className="min-w-0 scroll-mt-4 rounded-xl border p-4 sm:p-5">
@@ -914,15 +909,17 @@ function FindingCard({ finding, expanded, fresh, selected, inspected, onToggle, 
                                 ))}
                             </ul>
                         )}
-                        {canEdit && (
+                        {target && canEdit && !finding.archived && <ConnectionDialog key={target.id} claim={target} finding={finding} paperTitle={paper?.title || undefined}
+                            onFinish={() => setConnecting("")} restoreFocus={() => chooser.current?.focus()} />}
+                        {canEdit && !finding.archived && (
                             <div className="max-w-md space-y-1.5">
                                 <label htmlFor={ids + "relate"} className={controlLabelClass}>
                                     Relate to claim
                                 </label>
                                 {/* Stays on the empty option: choosing a claim is an action, not a stored value. */}
-                                <select id={ids + "relate"} className={selectClass} value="" onChange={event => relate(event.target.value)}>
+                                <select ref={chooser} id={ids + "relate"} className={selectClass} value="" onChange={event => setConnecting(event.target.value)}>
                                     <option value="">Choose claim</option>
-                                    {doc.claims.map(claim => (
+                                    {doc.claims.filter(claim => !claim.archived).map(claim => (
                                         <option key={claim.id} value={claim.id}>
                                             {claimName(claim.statement)}
                                         </option>

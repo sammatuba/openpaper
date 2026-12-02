@@ -124,7 +124,14 @@ class Manuscript(Record):
     title: Label = ""
     sections: list[Section] = Field(default_factory=list,max_length=30)
 
+class CanvasPosition(Record):
+    x: Annotated[StrictInt, Field(ge=0, le=100000)]
+    y: Annotated[StrictInt, Field(ge=0, le=100000)]
+
+CanvasKey = Annotated[str, StringConstraints(pattern=r"^(question:question|(claim|finding|paper|section):[0-9a-fA-F-]{36})$")]
+
 class InvestigationDocument(Record):
+    positions: dict[CanvasKey, CanvasPosition] = Field(default_factory=dict, max_length=2000)
     format: Literal["openpaper/investigation"] = "openpaper/investigation"
     version: StrictInt = 1
     case: Case = Field(default_factory=Case)
@@ -175,3 +182,13 @@ class CreateDraftRequest(Record):
     def unique_selection(self):
         if len(set(self.claim_ids))!=len(self.claim_ids) or len(set(self.finding_ids))!=len(self.finding_ids): raise ValueError('Duplicate selection')
         return self
+
+class ConnectionCheck(Record):
+    claim: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
+    finding: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
+    observation: Annotated[str, StringConstraints(max_length=4000)]
+    relation: Literal["supports", "challenges", "qualifies"]
+    reasoning: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=9000)]
+
+class ConnectionQuestion(BaseModel):
+    question: str

@@ -100,7 +100,7 @@ def paper_contents(paper: Paper) -> list:
     raise HTTPException(409, NO_TEXT)
 
 
-def _ask(llm, contents: list, prompt: str, schema) -> tuple[dict | None, str | None]:
+def ask_structured(llm, contents: list, prompt: str, schema) -> tuple[dict | None, str | None]:
     """The model's structured answer as a dict, and the model's name; (None, None) when it fails."""
     try:
         response = llm.generate_content(contents=[*contents, TextContent(text=prompt)], schema=schema)
@@ -167,7 +167,7 @@ def write_guide(db: Session, project_id, paper_id, actor, llm) -> dict:
     allowed(db, actor)
     # The session is not held open across a model call that can take a minute.
     db.commit()
-    data, model = _ask(llm, contents, guide_prompt(question), GuideForLLM)
+    data, model = ask_structured(llm, contents, guide_prompt(question), GuideForLLM)
     guide = repair_guide(data)
     if guide is None:
         raise HTTPException(502, GUIDE_FAILED)
@@ -215,7 +215,7 @@ def check(db: Session, project_id, paper_id, actor, request: CheckRequest, llm) 
     raw = str(paper.raw_content) if paper.raw_content else ""
     allowed(db, actor)
     db.commit()
-    data, _ = _ask(llm, contents, check_prompt(question, request), CheckForLLM)
+    data, _ = ask_structured(llm, contents, check_prompt(question, request), CheckForLLM)
     result = repair_check(data)
     if result is None:
         raise HTTPException(502, CHECK_FAILED)
