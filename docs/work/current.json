@@ -1,6 +1,6 @@
 {
-  "intent": "docs/work/INTENT-integrated-reader.md",
-  "phase": "Integrated reader deployed and verified on the hosted app.",
+  "intent": "docs/work/STRATEGY-evidence-handoffs.md",
+  "phase": "Manuscript freshness for indirectly cited evidence implemented and verified locally.",
   "branch": "master",
   "gcp": {
     "project": "openpaper-sammatuba",
@@ -8,9 +8,9 @@
     "region": "asia-southeast1",
     "public_url": "https://openpaper-1061746501640.asia-southeast1.run.app"
   },
-  "next_action": "Sign in on the hosted app and walk through the integrated reader and project canvas with a paper from your own library.",
+  "next_action": "Review the local manuscript freshness change for release. The next implementation slice is researcher-selected passages in reading capture, described in the evidence handoff strategy.",
   "blocked_on": [],
-  "updated": "2026-12-02T06:18:16+00:00",
+  "updated": "2026-12-02T11:12:08+00:00",
   "done": [
     "bootstrap (project, billing, APIs, registry, SA, queue, GCS bucket+CORS+HMAC)",
     "Cloud Build 98fc719b: 5 images",
@@ -42,7 +42,7 @@
       "verdict": "accept; no findings. Prior runtime-evidence finding resolved. Independently passed typecheck, diff/JSON checks and exact viewer-move comparison; reviewer could not rerun browser/build in read-only sandbox."
     }
   },
-  "verification": "docs/work/INTENT-integrated-reader.md",
+  "verification": "docs/work/STRATEGY-evidence-handoffs.md",
   "strategy": {
     "record": "docs/work/STRATEGY-research-ecosystem.md",
     "status": "approved by operator; Terra implementation delegated",
@@ -679,9 +679,12 @@
     "docs/work/VERIFICATION-reading-companion.md",
     "docs/work/INTENT-reading-comparison.md",
     "docs/work/INTENT-canvas-evidence.md",
-    "docs/work/INTENT-integrated-reader.md"
+    "docs/work/INTENT-integrated-reader.md",
+    "docs/work/INTENT-socratic-canvas.md",
+    "docs/work/AUDIT-openpaper-research-workflow.md",
+    "docs/work/STRATEGY-evidence-handoffs.md"
   ],
-  "status": "Accepted for hosted release",
+  "status": "First evidence handoff implemented locally. Hosted release remains openpaper-00048-saf.",
   "blockers": [],
   "single_release_line": {
     "intent": "docs/work/INTENT-single-release-line.md",

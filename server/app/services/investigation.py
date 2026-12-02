@@ -70,18 +70,40 @@ def sources(db, project_id, document, *, lock=False):
     return result
 
 
-def pins(document, block):
-    claim_ids=set(block['claim_ids']); finding_ids=set(block['finding_ids'])
-    result={}
-    for claim in document['claims']:
-        if claim['id'] in claim_ids: result['claim:'+claim['id']]=digest(claim)
-    for finding in document['findings']:
-        if finding['id'] in finding_ids:
-            result['finding:'+finding['id']]=digest({k:v for k,v in finding.items() if k!='label'})
-    for relation in document['relations']:
-        if relation['claim_id'] in claim_ids or relation['finding_id'] in finding_ids:
-            result['relation:'+relation['id']]=digest(relation)
-    return result
+class ManuscriptDependencies:
+    """Hash each entity once per document. A claim depends on its active evidence."""
+
+    def __init__(self, document):
+        self.claims = {claim['id']: digest(claim) for claim in document['claims']}
+        self.findings = {finding['id']: finding for finding in document['findings']}
+        self.finding_hashes = {
+            fid: digest({key: value for key, value in finding.items() if key != 'label'})
+            for fid, finding in self.findings.items()
+        }
+        self.relations = []
+        for relation in document['relations']:
+            fid = relation['finding_id']
+            relation_hash = digest(relation)
+            # Reuse the existing relation pin so a dense document needs no additional keys.
+            active = not self.findings[fid]['archived']
+            indirect_hash = digest([relation_hash, self.finding_hashes[fid] if active else 'archived'])
+            self.relations.append((relation, relation_hash, indirect_hash))
+
+    def for_block(self, block):
+        claim_ids = set(block['claim_ids'])
+        cited_ids = set(block['finding_ids'])
+        evidence_ids = cited_ids.copy()
+        result = {'claim:' + cid: self.claims[cid] for cid in claim_ids}
+        result.update({'finding:' + fid: self.finding_hashes[fid] for fid in cited_ids})
+        for relation, relation_hash, indirect_hash in self.relations:
+            fid = relation['finding_id']
+            if fid in cited_ids:
+                result['relation:' + relation['id']] = relation_hash
+            elif relation['claim_id'] in claim_ids:
+                result['relation:' + relation['id']] = indirect_hash
+                if not self.findings[fid]['archived']:
+                    evidence_ids.add(fid)
+        return result, evidence_ids
 
 
 def read_document(db, project_id):
@@ -100,11 +122,12 @@ def representation(db, project_id, row, document):
         if kind=='anchored':
             status='current' if hashes.get(source['paper_id'])==source['source_sha256'] else ('source_changed' if source['paper_id'] in hashes else 'unavailable')
         validation['findings'][finding['id']]=status
+    dependencies = ManuscriptDependencies(document)
     for section in document['manuscript']['sections']:
         for block in section['blocks']:
-            stale=block['dependency_pins']!=pins(document,block)
-            unavailable=any(validation['findings'][fid]=='unavailable' for fid in block['finding_ids'])
-            changed=any(validation['findings'][fid]!='current' for fid in block['finding_ids'])
+            expected_pins, evidence_ids = dependencies.for_block(block)
+            stale = block['dependency_pins'] != expected_pins
+            changed = any(validation['findings'][fid] != 'current' for fid in evidence_ids)
             archived=any(x['archived'] for x in document['claims'] if x['id'] in block['claim_ids']) or any(x['archived'] for x in document['findings'] if x['id'] in block['finding_ids'])
             validation['blocks'][block['id']]='review_needed' if stale or changed or archived or (block['provenance']['kind']=='imported' and not block['provenance'].get('reviewed')) else 'current'
             if block['kind']=='source_quote':
@@ -173,6 +196,7 @@ def save(db:Session, project_id, actor_id, request, if_match):
             if quote is None:raise HTTPException(422,'Source range exceeds text')
             if quote!=source['quote'] or text_hash(quote)!=source['quote_sha256']: raise HTTPException(422,'Quotation does not match exact source lines')
             source.update(title=paper.title or '',authors=paper.authors or [],doi=paper.doi,page_span=None,publish_date=paper.publish_date)
+        dependencies = ManuscriptDependencies(document)
         blocks=[b for s in document['manuscript']['sections'] for b in s['blocks']]
         if not reviewed<={b['id'] for b in blocks}: raise HTTPException(422,'Unknown reviewed block')
         for block in blocks:
@@ -226,12 +250,16 @@ def save(db:Session, project_id, actor_id, request, if_match):
                 block['dependency_pins']={}
             else:
                 if any(claim['archived'] for claim in document['claims'] if claim['id'] in block['claim_ids']):raise HTTPException(409,'Archived claim requires current review')
-                for fid in block['finding_ids']:
-                    finding=next(f for f in document['findings'] if f['id']==fid)
+                expected_pins, evidence_ids = dependencies.for_block(block)
+                # A new claim-based draft may be saved while evidence is unresolved.
+                # Explicit review can clear the warning only for current, accessible evidence.
+                required = evidence_ids if block['id'] in reviewed else block['finding_ids']
+                for fid in required:
+                    finding = dependencies.findings[fid]
                     source=finding['source']
                     if finding['archived'] or source['kind']!='anchored' or hashes.get(source['paper_id'])!=source['source_sha256']:
                         raise HTTPException(409,'Review requires current accessible evidence')
-                block['dependency_pins']=pins(document,block)
+                block['dependency_pins'] = expected_pins
                 if block['provenance']['kind']=='imported' and block['id'] in reviewed:block['provenance']['reviewed']=True
         try:InvestigationDocument.model_validate(document)
         except ValidationError as error:

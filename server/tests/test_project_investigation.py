@@ -60,7 +60,9 @@ class InvestigationSchemaTests(unittest.TestCase):
         self.assertEqual(script.get_revision('project_investigation_01').down_revision,'project_research_brief_01')
 
     def test_all_dependency_edits_change_pins(self):
-        from app.services.investigation import pins
+        from app.services.investigation import ManuscriptDependencies
+        def pins(document, block):
+            return ManuscriptDependencies(document).for_block(block)[0]
         cid,fid=str(uuid4()),str(uuid4())
         document=InvestigationDocument.model_validate({'claims':[{'id':cid,'statement':'Conditional'}],'findings':[{'id':fid,'label':'A','source':{'kind':'unbound'}}],'relations':[{'id':str(uuid4()),'claim_id':cid,'finding_id':fid,'relation':'supports'}]}).model_dump(mode='json')
         block={'claim_ids':[cid],'finding_ids':[fid]};before=pins(document,block)
@@ -69,3 +71,36 @@ class InvestigationSchemaTests(unittest.TestCase):
             self.assertNotEqual(pins(changed,block),before)
         changed=copy.deepcopy(document);changed['findings'][0]['setup']['task']='Different task'
         self.assertNotEqual(pins(changed,block),before)
+
+    def test_claim_dependencies_cover_active_evidence_without_expanding_citations(self):
+        from app.services.investigation import ManuscriptDependencies, digest
+
+        claim, other, fid, relation_id = [str(uuid4()) for _ in range(4)]
+        document = InvestigationDocument.model_validate({
+            'claims': [{'id': claim, 'statement': 'First'}, {'id': other, 'statement': 'Other'}],
+            'findings': [{'id': fid, 'label': 'Result', 'source': {'kind': 'unbound'}}],
+            'relations': [{'id': relation_id, 'claim_id': claim, 'finding_id': fid, 'relation': 'challenges'}],
+        }).model_dump(mode='json')
+        block = {'claim_ids': [claim], 'finding_ids': []}
+        unrelated = {'claim_ids': [other], 'finding_ids': []}
+        index = ManuscriptDependencies(document)
+        previous, ids = index.for_block(block)
+        self.assertEqual(ids, {fid})
+        self.assertEqual(block['finding_ids'], [])
+        relation_key = 'relation:' + relation_id
+        self.assertEqual(set(previous), {'claim:' + claim, relation_key})
+        legacy = digest(document['relations'][0])
+        self.assertNotEqual(previous[relation_key], legacy)
+        direct, _ = index.for_block({'claim_ids': [claim], 'finding_ids': [fid]})
+        self.assertEqual(direct[relation_key], legacy)
+        other_baseline = index.for_block(unrelated)
+        document['findings'][0]['archived'] = True
+        archived = ManuscriptDependencies(document)
+        archived_pins, ids = archived.for_block(block)
+        self.assertEqual(ids, set())
+        self.assertNotEqual(archived_pins, previous)
+        self.assertEqual(archived.for_block(unrelated), other_baseline)
+        document['findings'][0]['observed_result'] = 'Historical edit'
+        self.assertEqual(ManuscriptDependencies(document).for_block(block)[0], archived_pins)
+        document['relations'].clear()
+        self.assertNotEqual(ManuscriptDependencies(document).for_block(block)[0], archived_pins)

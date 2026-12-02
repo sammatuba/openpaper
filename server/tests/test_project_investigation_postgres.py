@@ -346,11 +346,51 @@ class InvestigationPostgresTests(unittest.IsolatedAsyncioTestCase):
                 document['relations'].append({'id':str(uuid4()),'claim_id':fixture['claim']['id'],'finding_id':item['id'],'relation':item['relation_to_claim']})
             block_id=str(uuid4())
             document['manuscript']['sections']=[{'id':str(uuid4()),'title':'Evidence and reconciliation','blocks':[{'id':block_id,'kind':'paragraph','text':fixture['expected_paragraph'],'claim_ids':[fixture['claim']['id']],'finding_ids':[f['id'] for f in fixture['findings']]}]}]
+            indirect_id, independent_id = str(uuid4()), str(uuid4())
+            document['manuscript']['sections'][0]['blocks'].extend([
+                {'id': indirect_id, 'kind': 'paragraph', 'text': 'Claim-based conclusion.', 'claim_ids': [fixture['claim']['id']]},
+                {'id': independent_id, 'kind': 'paragraph', 'text': 'Independent paragraph.'},
+            ])
             saved=await client.put(url,json={'document':document},headers={'If-Match':initial.headers['etag']})
             self.assertEqual(saved.status_code,200,saved.text)
             reloaded=await client.get(url)
             self.assertEqual(reloaded.json()['document']['manuscript']['sections'][0]['blocks'][0]['text'],fixture['expected_paragraph'])
             self.assertEqual(reloaded.json()['validation']['blocks'][block_id],'current')
+            self.assertEqual(reloaded.json()['validation']['blocks'][indirect_id], 'current')
+            document = reloaded.json()['document']
+            # Simulate an existing manuscript whose relation pins predate indirect tracking.
+            from copy import deepcopy
+            from app.database.models import ProjectInvestigation
+            from app.services.investigation import digest
+            with self.Session() as db:
+                row = db.get(ProjectInvestigation, UUID(project))
+                legacy = deepcopy(row.document)
+                legacy_block = legacy['manuscript']['sections'][0]['blocks'][1]
+                for relation in legacy['relations']:
+                    legacy_block['dependency_pins']['relation:' + relation['id']] = digest(relation)
+                row.document = legacy
+                db.commit()
+            old = await client.get(url)
+            self.assertEqual(old.json()['validation']['blocks'][indirect_id], 'review_needed')
+            self.assertEqual(old.json()['validation']['blocks'][block_id], 'current')
+            ordinary = await client.put(url, json={'document': old.json()['document']}, headers={'If-Match': old.headers['etag']})
+            self.assertEqual(ordinary.status_code, 200, ordinary.text)
+            self.assertEqual(ordinary.json()['validation']['blocks'][indirect_id], 'review_needed')
+            restored = await client.put(url, json={'document': ordinary.json()['document'], 'reviewed_block_ids': [indirect_id]},
+                                        headers={'If-Match': ordinary.headers['etag']})
+            self.assertEqual(restored.status_code, 200, restored.text)
+            self.assertEqual(restored.json()['validation']['blocks'][indirect_id], 'current')
+            document = restored.json()['document']
+            document['findings'][0]['observed_result'] = 'Revised observation'
+            edited = await client.put(url, json={'document': document}, headers={'If-Match': restored.headers['etag']})
+            self.assertEqual(edited.status_code, 200, edited.text)
+            self.assertEqual(edited.json()['validation']['blocks'], {
+                block_id: 'review_needed', indirect_id: 'review_needed', independent_id: 'current',
+            })
+            reviewed = await client.put(url, json={'document': edited.json()['document'],
+                'reviewed_block_ids': [block_id, indirect_id]}, headers={'If-Match': edited.headers['etag']})
+            self.assertEqual(reviewed.status_code, 200, reviewed.text)
+            self.assertEqual(reviewed.json()['validation']['blocks'][indirect_id], 'current')
             source_a,source_b=fixture['sources']
             with self.engine.begin() as conn:
                 conn.execute(self.text('UPDATE papers SET raw_content=:text WHERE id=:p'),{'text':source_a['replacement_raw_content'],'p':source_a['id']})
@@ -362,6 +402,13 @@ class InvestigationPostgresTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(body['document']['manuscript']['sections'][0]['blocks'][0]['text'],fixture['expected_paragraph'])
             self.assertEqual(body['document']['findings'][0]['source']['quote'],source_a['quote'])
             self.assertNotIn(source_b['quote'],changed.text)
+            self.assertEqual(body['validation']['blocks'][indirect_id], 'review_needed')
+            self.assertEqual(body['validation']['blocks'][independent_id], 'current')
+            refused = await client.put(url, json={'document': body['document'], 'reviewed_block_ids': [indirect_id]},
+                                       headers={'If-Match': changed.headers['etag']})
+            self.assertEqual(refused.status_code, 409, refused.text)
+            md = (await client.get(url+'/export?format=markdown')).text
+            self.assertIn('Claim-based conclusion. [Uncited]\n\n[Evidence changed or unavailable', md)
             for format in ('bundle','markdown','bibtex'):
                 exported=await client.get(url+'/export?format='+format)
                 self.assertEqual(exported.status_code,200,exported.text)
