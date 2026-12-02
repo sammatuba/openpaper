@@ -702,9 +702,7 @@
       "backup": "skipped on the owner's instruction"
     },
     "authorization": "Owner 2026-11-29: focus on executing the next steps. dont hold back in pushing and no need for backups as im the only user and what i need is usability and until im satisfied with it.",
-    "remaining": [
-      "read the registry size again once Artifact Registry has recomputed it"
-    ],
+    "remaining": [],
     "second_release": {
       "commit": "9fb3c91c",
       "tag": "master-9fb3c91c",
@@ -712,6 +710,7 @@
       "jobs_revision": "openpaper-jobs-00011-8j2",
       "migration": "openpaper-migrate-9nmwx (head project_reading_01)"
     },
-    "rollback": "openpaper-00024-gzp / master-c772fba2"
+    "rollback": "openpaper-00024-gzp / master-c772fba2",
+    "registry_size_2026_11_30": "5.2 GB (from about 55 GB before the cut)"
   }
 }

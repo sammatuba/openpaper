@@ -117,7 +117,7 @@ unconfirmed. No imports or stale-duplicate mutations occurred.
 
 ## Delivered and verified
 
-- Live URL: https://papers.jansammat26.workers.dev.
+- Live URL: https://papers.sammatuba.workers.dev. (host renamed after this entry; the earlier workers.dev host is decommissioned)
 - Durable outcome recovery, notes with ETags, authenticated OAuth MCP, Exa
   wiring, short hostname and corpus tooling are deployed. Full review findings
   and the importer User-Agent fix received independent Terra follow-up acceptance.

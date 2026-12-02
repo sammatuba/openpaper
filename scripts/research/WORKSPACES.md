@@ -19,7 +19,7 @@ rtk proxy python3 scripts/research/workspace.py bind \
   --root ../ai-safety \
   --project-dir projects/2026-10-apart-collusion-sprint \
   --project-id a5cf0e26-f8dd-424c-a452-dbcf6ebba946 \
-  --origin https://papers.jansammat26.workers.dev \
+  --origin https://papers.sammatuba.workers.dev \
   --title 'Did They Collude or Just Agree? What Counts as Evidence of Collusion Among AI Reviewers' \
   --record projects/2026-10-apart-collusion-sprint/README.md \
   --record projects/2026-10-apart-collusion-sprint/PREREGISTRATION.md \
@@ -63,7 +63,7 @@ rtk proxy python3 scripts/research/workspace.py brief \
 ```
 
 For a current access check, `doctor --online` additionally requires the explicit
-`--origin https://papers.jansammat26.workers.dev`. It must match the stored origin.
+`--origin https://papers.sammatuba.workers.dev`. It must match the stored origin.
 This prevents edited local metadata from silently choosing where a credential is
 sent. The client follows no redirects, uses no ambient proxies and sanitizes
 remote error diagnostics. A failed access check does not modify the binding.
