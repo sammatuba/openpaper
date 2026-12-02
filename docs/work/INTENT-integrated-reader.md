@@ -15,3 +15,9 @@ Private note drafts keep their base ETag in memory within the library or authent
 The production client build and client unit scripts passed. Canvas, reading record, standalone tutor, investigation and project workflow journeys passed at 1440 and 390 pixels with intercepted APIs. The tests opened a library paper and returned to its filter, kept the project PDF mounted through Notes and tutoring, recovered a private note after closing the reader, and saved it while an investigation claim remained unsaved. Server unit discovery ran 734 tests with 153 skipped, including four conversation lookup checks.
 
 Independent review accepted the project implementation after changes to project citation selection, private note storage, keyboard save ownership and conversation initialization. A follow-up review accepted the library adapter. The router and API changes are verified locally. Hosted release and a signed-in walkthrough are pending.
+
+## Hosted verification
+
+Cloud Build `0ffd5c93-e86f-4501-887c-58e722aa3efd` built the client and server from `e3ca3d57`. Cloud Run revision `openpaper-00046-nov` received 100% of traffic on December 2, 2026 after staged verification.
+
+Browser checks on both the staged revision and the public hostname exercised the project PDF, Focus, Dock, private note draft retention, Library return with the active filter, and a bundle import into the canvas at 1440 and 390 pixels. These checks used intercepted account and paper data. On the public hostname, health returned 200, the Google login endpoint issued the expected HTTPS callback and an anonymous paper conversation lookup returned 401. An account-owner walkthrough remains open.
