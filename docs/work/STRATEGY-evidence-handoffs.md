@@ -28,4 +28,12 @@ A future move to versioned research entities changes where dependency versions s
 
 Server unit discovery ran 738 tests with 153 skipped. The isolated PostgreSQL harness ran 231 tests. The HTTP regression saves direct, indirect and unrelated paragraphs, checks a legacy manuscript through ordinary save and explicit review, reverses a finding, replaces one source, removes access to another, and checks Markdown and bundle export. Unit coverage checks withdrawal, relation removal and the historical record of an archived finding.
 
-This change was self-reviewed. The independent MEOS runner uses the external destination previously rejected by automatic approval review for private repository contents. The implementation and test evidence are local.
+This change was self-reviewed. The independent MEOS runner uses the external destination previously rejected by automatic approval review for private repository contents.
+
+## Production release
+
+Cloud Build `c99a4c46-2a8d-43fa-a952-d552b041cd8e` built the server from commit `a8f9fc6a` and ran nine investigation tests inside the image, including the indirect-evidence regression. The published server digest is `sha256:aafeab1757a192aef32e568eb3118e09f6d20ac1b4921213b884e990a33bfc31`.
+
+Cloud Run staged revision `openpaper-00050-qag` at zero traffic, then assigned it 100% of public traffic after verification. The previous revision is `openpaper-00048-saf`. This server release reused the deployed client and proxy images and required no database migration.
+
+On staging and the public hostname, health and the projects page returned HTTP 200. Anonymous investigation and Markdown export requests returned HTTP 401. The desktop and phone investigation journeys passed on both hosts using intercepted account, provider and document data. The local isolated PostgreSQL suite exercised the actual save, review and export behavior with synthetic records.
