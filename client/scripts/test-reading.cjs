@@ -91,7 +91,16 @@ const { emptyRecord, normaliseRecord, recordProblem, backing, statusLabel, readi
     const unbound = findingFromRecord(record, 'p1', 'Paper One', 'f2', null);
     assert.equal(unbound.source.kind, 'unbound');
     assert.equal(unbound.source.origin_locator, 'p1');
-    assert.match(unbound.source.notes, /Paper One.*page 4.*not located.*reaching 91%/);
+    assert.match(unbound.source.notes, /Paper One.*page 4.*found at lines 10–11 of the extracted text but not anchored there \(those lines no longer hold it\).*reaching 91%/);
+    // The note says what is known about the passage: never "not located" for one whose lines were found.
+    const noted = passage => {
+        const copy = { ...record, answers: { ...record.answers, observed: { ...record.answers.observed, passages: [passage] } } };
+        return findingFromRecord(copy, 'p1', 'Paper One', 'f3', null).source.notes;
+    };
+    assert.match(noted({ quote: 'reaching 91%', page: 4 }), /\(page 4\), not located in the extracted text: “reaching 91%”/);
+    assert.match(noted({ quote: 'the model', start_line: 2, end_line: 2, occurrences: 7 }), /found at lines 2–2 .*\(it occurs more than once in the paper\)/);
+    assert.match(noted({ quote: 'the model', start_line: 2, end_line: 2, exact: false }), /\(it matches the paper only with spacing ignored\)/);
+    assert.doesNotMatch(noted({ quote: 'the model', start_line: 2, end_line: 2, occurrences: 7 }), /not located/);
 
     // The finding passes the investigation's own validation.
     const { validateInvestigation, emptyInvestigation } = require(path.resolve(__dirname, '../src/lib/investigation.ts'));
@@ -119,6 +128,50 @@ const { emptyRecord, normaliseRecord, recordProblem, backing, statusLabel, readi
     assert.equal(quoteInSource('significant change', 'There was a non-significant change.'), false, 'a hyphen joins one word');
     assert.equal(quoteInSource('significant change', 'There was an in-\nsignificant change in the score.'), false, 'nor across a line break');
     assert.equal(quoteInSource('significant change', 'A significant change-\nable result.'), false, 'nor ending in one broken across lines');
+}
+
+// The first passage under question 3 goes with the finding. The reader is told whether it can anchor it,
+// which later passage could, and how many passages stay in the record; moving one first is their choice.
+{
+    const { anchorBar, capturePlan, promotePassage, SOURCE_LINES_MAX } = reading;
+    assert.equal(anchorBar({ quote: 'q' }), 'unlocated');
+    assert.equal(anchorBar({ quote: 'q', start_line: 5, end_line: 4 }), 'unlocated', 'reversed lines are not a location');
+    assert.equal(anchorBar({ quote: 'q', start_line: 3, end_line: 3, exact: false, occurrences: 2 }), 'inexact');
+    assert.equal(anchorBar({ quote: 'q', start_line: 3, end_line: 3, occurrences: 2 }), 'repeated');
+    assert.equal(anchorBar({ quote: 'q', start_line: 1, end_line: SOURCE_LINES_MAX - 1 }), 'long', 'with a line each side it is over one read');
+    assert.equal(anchorBar({ quote: 'q', start_line: 1, end_line: SOURCE_LINES_MAX - 2 }), null);
+    assert.equal(anchorBar({ quote: 'q', start_line: 3, end_line: 4, exact: true, occurrences: 1 }), null);
+    assert.equal(anchorBar({ quote: 'q', start_line: 3, end_line: 4, exact: null, occurrences: null }), null, 'a record from before these were kept');
+
+    const record = emptyRecord();
+    assert.equal(capturePlan(record), null, 'no passage, nothing to say');
+    const lost = { quote: 'a sentence the extraction lost', page: 2 };
+    const found = { quote: 'reaching 91%', page: 4, start_line: 10, end_line: 11, exact: true, occurrences: 1 };
+    const twice = { quote: 'the model', start_line: 2, end_line: 2, exact: true, occurrences: 7 };
+    record.answers.did.passages = [{ quote: 'we trained' }];
+    record.answers.leaves_open.passages = [{ quote: 'one task family' }];
+    record.answers.observed.passages = [found];
+    assert.deepEqual(capturePlan(record), { anchor: null, better: null, kept: 2 });
+    record.answers.observed.passages = [lost, twice, found];
+    assert.deepEqual(capturePlan(record), { anchor: 'unlocated', better: 2, kept: 4 }, 'the first passage that can anchor, not merely the next');
+    record.answers.observed.passages = [lost, twice];
+    assert.deepEqual(capturePlan(record), { anchor: 'unlocated', better: null, kept: 3 });
+    record.answers.observed.passages = [found, lost];
+    assert.deepEqual(capturePlan(record), { anchor: null, better: null, kept: 3 }, 'nothing better is offered when the first anchors');
+
+    record.answers.observed.passages = [lost, twice, found];
+    const chosen = promotePassage(record, 'observed', 2);
+    assert.deepEqual(chosen.answers.observed.passages, [found, lost, twice], 'moved first; the others keep their order');
+    assert.deepEqual(record.answers.observed.passages, [lost, twice, found], 'the record given is not changed');
+    assert.deepEqual(capturePlan(chosen), { anchor: null, better: null, kept: 4 });
+    assert.equal(recordProblem(chosen), null);
+    assert.equal(promotePassage(record, 'observed', 0), record, 'already first');
+    assert.equal(promotePassage(record, 'observed', 3), record, 'no such passage');
+    assert.equal(promotePassage(record, 'observed', -1), record);
+    // The finding follows the choice.
+    chosen.answers.observed.text = 'Accuracy rose to 91%.';
+    assert.match(findingFromRecord(chosen, 'p1', 'Paper One', 'f1', null).source.notes, /page 4.*lines 10–11.*reaching 91%/);
+    assert.match(findingFromRecord({ ...record, answers: { ...record.answers, observed: { ...record.answers.observed, text: 'x' } } }, 'p1', 'Paper One', 'f1', null).source.notes, /page 2.*extraction lost/);
 }
 
 console.log('reading: ok');

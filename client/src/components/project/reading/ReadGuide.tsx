@@ -7,10 +7,10 @@ import { AlertTriangle, ArrowLeft, BookOpen, Check, CheckCircle2, Loader2, Paper
 import { cn } from "@/lib/utils";
 import { InvestigationHttpError, investigationRequest } from "@/lib/investigation";
 import {
-    backing, canCapture, emptyRecord, findingFromRecord, normaliseRecord, PASSAGES_MAX, QUESTION_KEYS, QUESTIONS,
-    foldForMatch, QUOTE_MAX, quoteInSource, TEXT_MAX,
+    anchorBar, backing, canCapture, capturePlan, emptyRecord, findingFromRecord, normaliseRecord, NOT_ANCHORED, PASSAGES_MAX, promotePassage,
+    QUESTION_KEYS, QUESTIONS, foldForMatch, QUOTE_MAX, quoteInSource, TEXT_MAX,
 } from "@/lib/reading";
-import type { LocatedSource, Passage, QuestionKey, Reading, ReadingRecord, ReadingStatus } from "@/lib/reading";
+import type { CapturePlan, LocatedSource, Passage, QuestionKey, Reading, ReadingRecord, ReadingStatus } from "@/lib/reading";
 import {
     draftKey, editDraft, openDraft, readDraft, retryDraft, saveDraftNow, subscribeDraft, unsaved,
 } from "@/lib/reading-drafts";
@@ -27,15 +27,16 @@ import type { CheckQuote, ShownCheck } from "@/lib/reading-companion";
 
 const SAVE_AFTER_MS = 1000;
 const EMPTY = emptyRecord();
-// The source endpoint serves at most this many lines; a longer passage cannot be anchored in one read.
-const SOURCE_LINES_MAX = 200;
 
 type SaveState = DraftState | { kind: "loading" } | { kind: "load_failed"; message: string };
 
 // Where each attached passage stands with the extracted text, for this visit only.
 type Locating = Record<string, "locating" | { occurrences: number; exact: boolean } | "absent">;
 
-const passageKey = (key: QuestionKey, index: number, passage: Passage) => `${key}:${index}:${passage.quote.length}:${passage.quote.slice(0, 40)}`;
+// Keyed by the words, not the place in the list: a passage keeps its standing when it is moved or one before it is removed.
+const passageKey = (key: QuestionKey, passage: Passage) => `${key}:${passage.quote}`;
+// A locate that has not answered by now no longer holds up capturing; its lines are still taken if it answers later.
+const LOCATE_WAIT_MS = 15000;
 
 // Null until measured: a phone must not be taken for a wide screen for one render and get the paper over the questions.
 function useIsNarrow() {
@@ -156,25 +157,29 @@ export function ReadGuide({ paperId }: { paperId: string }) {
     const setText = (question: QuestionKey, text: string) =>
         change(previous => ({ ...previous, answers: { ...previous.answers, [question]: { ...previous.answers[question], text } } }));
 
-    const locate = useCallback(async (question: QuestionKey, index: number, passage: Passage) => {
-        const id = passageKey(question, index, passage);
+    const locate = useCallback(async (question: QuestionKey, passage: Passage) => {
+        const id = passageKey(question, passage);
         setLocating(previous => ({ ...previous, [id]: "locating" }));
+        const waited = window.setTimeout(() => setLocating(previous => previous[id] === "locating" ? { ...previous, [id]: "absent" } : previous), LOCATE_WAIT_MS);
         try {
             const { body } = await investigationRequest(`/api/projects/${projectId}/investigation/sources/${paperId}/locate`, {
                 method: "POST", body: JSON.stringify({ quote: passage.quote }),
             });
             setLocating(previous => ({ ...previous, [id]: { occurrences: body.occurrences ?? 1, exact: body.exact !== false } }));
             // How the lines were found is kept with them, so a warning still shows on the next visit.
+            // Matched by its words, not its place: the passage may have been moved, or one before it removed, meanwhile.
             change(previous => {
                 const answer = previous.answers[question];
-                const passages = answer.passages.map((item, at) =>
-                    at === index && item.quote === passage.quote
+                const passages = answer.passages.map(item =>
+                    item.quote === passage.quote && !item.start_line
                         ? { ...item, start_line: body.start_line, end_line: body.end_line, exact: body.exact !== false, occurrences: body.occurrences ?? 1 }
                         : item);
                 return { ...previous, answers: { ...previous.answers, [question]: { ...answer, passages } } };
             }, 0);
         } catch {
             setLocating(previous => ({ ...previous, [id]: "absent" }));
+        } finally {
+            window.clearTimeout(waited);
         }
     }, [projectId, paperId, change]);
 
@@ -185,7 +190,7 @@ export function ReadGuide({ paperId }: { paperId: string }) {
             const answer = previous.answers[question];
             return { ...previous, answers: { ...previous.answers, [question]: { ...answer, passages: [...answer.passages, passage] } } };
         }, 0);
-        void locate(question, index, passage);
+        void locate(question, passage);
     };
 
     const attachSelection = (question: QuestionKey) => {
@@ -217,6 +222,9 @@ export function ReadGuide({ paperId }: { paperId: string }) {
             const answer = previous.answers[question];
             return { ...previous, answers: { ...previous.answers, [question]: { ...answer, passages: answer.passages.filter((_, at) => at !== index) } } };
         }, 0);
+
+    // The first passage under an answer is the one a finding is anchored to; the reader chooses which that is.
+    const makeFirst = (question: QuestionKey, index: number) => change(previous => promotePassage(previous, question, index), 0);
 
     const markRead = (next: ReadingStatus) => editDraft(key, { status: next }, 0);
 
@@ -274,8 +282,8 @@ export function ReadGuide({ paperId }: { paperId: string }) {
             // stored line numbers alone could point at other text (the paper re-extracted, a stale record).
             // Otherwise the finding is unbound and carries the quotation and page for binding in Evidence.
             // A quotation found more than once, or only with spacing ignored, is left for the reader to bind.
-            const count = passage?.start_line && passage.end_line ? passage.end_line - passage.start_line + 1 : 0;
-            if (passage && passage.exact !== false && (passage.occurrences ?? 1) === 1 && count > 0 && count + 2 <= SOURCE_LINES_MAX) {
+            if (passage && !anchorBar(passage)) {
+                const count = passage.end_line! - passage.start_line! + 1;
                 try {
                     // The lines themselves, and one more on each side: a word broken across a line edge
                     // ("in-" / "significant") only shows as one word with its neighbour line.
@@ -413,9 +421,11 @@ export function ReadGuide({ paperId }: { paperId: string }) {
                             {answer.passages.length > 0 && (
                                 <ul className="space-y-1.5" aria-label={`Passages for question ${number + 1}`}>
                                     {answer.passages.map((passage, index) => {
-                                        const where = locating[passageKey(key, index, passage)];
+                                        const where = locating[passageKey(key, passage)];
+                                        // Under question 3 the first passage is the one a captured finding carries.
+                                        const choosing = key === "observed" && canEdit && answer.passages.length > 1;
                                         return (
-                                            <li key={index} className="flex items-start gap-2 rounded-md border-l-2 border-blue-300 bg-muted/30 px-2 py-1.5 text-sm" data-passage>
+                                            <li key={index} className="flex flex-wrap items-start gap-2 rounded-md border-l-2 border-blue-300 bg-muted/30 px-2 py-1.5 text-sm" data-passage>
                                                 <Quote aria-hidden className="mt-1 h-3.5 w-3.5 shrink-0 text-muted-foreground" />
                                                 <span className="min-w-0 flex-1">
                                                     <span className="block leading-6 [overflow-wrap:anywhere]">{passage.quote}</span>
@@ -426,6 +436,17 @@ export function ReadGuide({ paperId }: { paperId: string }) {
                                                             ? `lines ${passage.start_line}–${passage.end_line} of the extracted text${(passage.occurrences ?? 1) > 1 ? ` (first of ${passage.occurrences} matches)` : ""}${passage.exact === false ? " (spacing differs there; check it)" : ""}`
                                                             : where === "locating" ? "finding it in the extracted text…" : "not located in the extracted text"}
                                                     </span>
+                                                    {choosing && (index === 0 ? (
+                                                        <span className="mt-1 inline-flex items-center gap-1 text-xs font-medium" data-finding-passage>
+                                                            <Scale aria-hidden className="h-3 w-3" />Goes with the finding
+                                                        </span>
+                                                    ) : (
+                                                        <button type="button" onClick={() => makeFirst(key, index)} disabled={!ready}
+                                                            className="mt-1 rounded-sm text-xs font-medium underline underline-offset-2 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-60"
+                                                            aria-label={`Use for the finding: passage ${index + 1}`} data-use-for-finding>
+                                                            Use for the finding
+                                                        </button>
+                                                    ))}
                                                 </span>
                                                 <button type="button" onClick={() => removePassage(key, index)} disabled={!ready}
                                                     className="shrink-0 rounded-sm p-1 text-muted-foreground hover:bg-muted hover:text-foreground" aria-label={`Remove passage ${index + 1} from question ${number + 1}`}>
@@ -480,6 +501,8 @@ export function ReadGuide({ paperId }: { paperId: string }) {
                             {key === "observed" && canEdit && (
                                 <CaptureFinding
                                     possible={canCapture(record)}
+                                    plan={capturePlan(record)}
+                                    locatingFirst={answer.passages.length > 0 && !answer.passages[0].start_line && locating[passageKey(key, answer.passages[0])] === "locating"}
                                     investigationLoaded={investigationLoaded}
                                     ready={ready}
                                     capturing={capturing}
@@ -557,16 +580,28 @@ function SaveLine({ save, newerError, onRetry, onLoadNewer, onReload }: { save: 
     );
 }
 
-function CaptureFinding({ possible, investigationLoaded, ready, capturing, captured, error, onCapture }: {
-    possible: boolean; investigationLoaded: boolean; ready: boolean; capturing: boolean; captured: number; error: string; onCapture: () => void;
+/** What a capture shares and what it leaves in the reader's own record, said before they press the button. */
+function planLines(plan: CapturePlan): string[] {
+    const lines = [plan.anchor
+        ? `Passage 1 goes with the finding as a quotation only: ${NOT_ANCHORED[plan.anchor]}. You bind it to lines in Evidence.`
+        : "Passage 1 goes with the finding and anchors it to the paper, once its lines are read again and still hold it."];
+    if (plan.better !== null) lines.push(`Passage ${plan.better + 1} was located and could anchor it. Press “Use for the finding” on it to anchor the finding there.`);
+    if (plan.kept > 0) lines.push(`Your other ${plan.kept === 1 ? "passage stays" : `${plan.kept} passages stay`} in your reading record, which only you see.`);
+    return lines;
+}
+
+function CaptureFinding({ possible, plan, locatingFirst, investigationLoaded, ready, capturing, captured, error, onCapture }: {
+    possible: boolean; plan: CapturePlan | null; locatingFirst: boolean; investigationLoaded: boolean; ready: boolean; capturing: boolean; captured: number; error: string; onCapture: () => void;
 }) {
+    // Captured a moment too early, a passage that is about to be located would go as a quotation only.
     const reason = !investigationLoaded ? "The investigation is still loading; a finding can be captured once it is in."
         : !possible ? "Answer this question and attach the passage it rests on to capture it as a finding."
-            : "";
+            : locatingFirst ? "Finding passage 1 in the paper’s text; the finding can be captured in a moment."
+                : "";
     return (
         <div className="space-y-1.5 rounded-md border border-dashed p-3" data-capture>
             <div className="flex flex-wrap items-center gap-2">
-                <Button type="button" size="sm" disabled={!ready || !possible || !investigationLoaded || capturing} onClick={onCapture} data-capture-button>
+                <Button type="button" size="sm" disabled={!ready || !possible || locatingFirst || !investigationLoaded || capturing} onClick={onCapture} data-capture-button>
                     {capturing ? <Loader2 aria-hidden className="h-4 w-4 animate-spin" /> : <Scale aria-hidden className="h-4 w-4" />}
                     Capture as a finding
                 </Button>
@@ -575,6 +610,11 @@ function CaptureFinding({ possible, investigationLoaded, ready, capturing, captu
             <p className="text-xs leading-5 text-muted-foreground">
                 {reason || "Takes this result, with what they did, what they conclude, what it leaves open and what it means for the question, into a new finding. You review and save it in Evidence."}
             </p>
+            {!reason && plan && (
+                <ul aria-live="polite" className="list-disc space-y-0.5 pl-4 text-xs leading-5 text-muted-foreground" data-capture-plan={plan.anchor ?? "anchored"}>
+                    {planLines(plan).map(line => <li key={line}>{line}</li>)}
+                </ul>
+            )}
             {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
         </div>
     );

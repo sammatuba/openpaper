@@ -330,6 +330,30 @@ const backing = record => ({ answered: KEYS.filter(key => record.answers[key].te
             await page.goto(`${home}/read/${P1}`);
             await guide.waitFor();
             await question('observed').locator('[data-capture-button]:not([disabled])').waitFor();
+            // The reader chooses which passage the finding carries: the first under question 3, and is told
+            // before capturing whether it anchors the finding and what stays in their own record.
+            const observed = question('observed');
+            assert.equal(await observed.locator('[data-capture-plan]').getAttribute('data-capture-plan'), 'anchored');
+            assert.match(await observed.locator('[data-capture-plan]').innerText(), /stays? in your reading record, which only you see/);
+            assert.equal(await observed.locator('[data-use-for-finding]').count(), 0, 'one passage: nothing to choose');
+            await observed.locator('[data-type-passage="observed"]').click();
+            await observed.locator('[data-manual-passage] textarea').fill('A sentence about scale the extraction lost.');
+            await observed.getByRole('button', { name: 'Add passage', exact: true }).click();
+            await observed.locator('[data-passage] [data-located="no"]').waitFor();
+            await observed.locator('[data-passage]').nth(0).locator('[data-finding-passage]').waitFor();
+            await observed.locator('[data-passage]').nth(1).locator('[data-use-for-finding]').click();
+            await observed.locator('[data-capture-plan="unlocated"]').waitFor();
+            assert.match(await observed.locator('[data-passage]').nth(0).innerText(), /extraction lost[\s\S]*Goes with the finding/);
+            assert.match(await observed.locator('[data-capture-plan]').innerText(), /quotation only: it was not located[\s\S]*Passage 2 was located and could anchor it/);
+            await observed.locator('[data-capture]').scrollIntoViewIfNeeded();
+            await page.screenshot({ path: path.join(shots, `capture-choice-${width}.png`), fullPage: false });
+            await observed.getByRole('button', { name: 'Use for the finding: passage 2', exact: true }).click();
+            await observed.locator('[data-capture-plan="anchored"]').waitFor();
+            assert.match(await observed.locator('[data-passage]').nth(0).innerText(), /lines 1–1 of the extracted text[\s\S]*Goes with the finding/);
+            await observed.getByRole('button', { name: 'Remove passage 2 from question 3', exact: true }).click();
+            await observed.locator('[data-finding-passage]').waitFor({ state: 'detached' });
+            assert.equal(await observed.locator('[data-passage]').count(), 1);
+            await observed.locator('[data-capture-button]:not([disabled])').waitFor();
             await question('observed').locator('[data-capture-button]').click();
             await page.waitForURL(/\/evidence\?finding=/);
             const findingId = new URL(page.url()).searchParams.get('finding');

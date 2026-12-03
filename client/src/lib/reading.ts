@@ -167,11 +167,15 @@ export function findingFromRecord(
         };
     } else {
         const where = passage?.page ? ` (page ${passage.page})` : '';
+        // The note says what is known: lines that were found are kept, with why the finding is not anchored to them.
+        const bar = passage ? anchorBar(passage) : null;
+        const standing = !passage || bar === 'unlocated' ? 'not located in the extracted text'
+            : `found at lines ${passage.start_line}–${passage.end_line} of the extracted text but not anchored there (${bar ? NOT_ANCHORED[bar] : 'those lines no longer hold it'})`;
         source = {
             kind: 'unbound',
             origin_locator: paperId,
             notes: passage
-                ? `From reading “${paperTitle}”${where}, not located in the extracted text: “${passage.quote}”`.slice(0, 20000)
+                ? `From reading “${paperTitle}”${where}, ${standing}: “${passage.quote}”`.slice(0, 20000)
                 : `From reading “${paperTitle}”.`.slice(0, 20000),
         };
     }
@@ -190,4 +194,53 @@ export function findingFromRecord(
 
 export function canCapture(record: ReadingRecord): boolean {
     return Boolean(record.answers.observed.text.trim() && record.answers.observed.passages.length);
+}
+
+// The source endpoint serves at most this many lines; a longer passage cannot be anchored in one read.
+export const SOURCE_LINES_MAX = 200;
+
+export type AnchorBar = 'unlocated' | 'inexact' | 'repeated' | 'long';
+
+/**
+ * Why a passage cannot anchor a finding as it stands, or null when its lines can be read back and
+ * checked. A quotation found more than once, or only with spacing ignored, is left for the reader to bind.
+ */
+export function anchorBar(passage: Passage): AnchorBar | null {
+    if (!passage.start_line || !passage.end_line || passage.end_line < passage.start_line) return 'unlocated';
+    if (passage.exact === false) return 'inexact';
+    if ((passage.occurrences ?? 1) !== 1) return 'repeated';
+    // One more line is read on each side, to see a word broken across a line edge.
+    if (passage.end_line - passage.start_line + 1 + 2 > SOURCE_LINES_MAX) return 'long';
+    return null;
+}
+
+/** Why, in the reader's terms; the capture box and the finding's own note say the same thing. */
+export const NOT_ANCHORED: Record<AnchorBar, string> = {
+    unlocated: 'it was not located in the extracted text',
+    inexact: 'it matches the paper only with spacing ignored',
+    repeated: 'it occurs more than once in the paper',
+    long: 'it runs over too many lines to anchor in one read',
+};
+
+export type CapturePlan = { anchor: AnchorBar | null; better: number | null; kept: number };
+
+/**
+ * What capturing does with the reader's passages: the first one under question 3 goes with the finding;
+ * every other passage stays in the reading record. `better` is a later passage that could anchor the
+ * finding when the first cannot.
+ */
+export function capturePlan(record: ReadingRecord): CapturePlan | null {
+    const passages = record.answers.observed.passages;
+    if (!passages.length) return null;
+    const anchor = anchorBar(passages[0]);
+    const better = anchor ? passages.findIndex((passage, index) => index > 0 && !anchorBar(passage)) : -1;
+    return { anchor, better: better > 0 ? better : null, kept: backing(record).passages - 1 };
+}
+
+/** The record with one passage moved to the front of its answer: the order is the reader's choice of which comes first. */
+export function promotePassage(record: ReadingRecord, question: QuestionKey, index: number): ReadingRecord {
+    const answer = record.answers[question];
+    if (index <= 0 || index >= answer.passages.length) return record;
+    const passages = [answer.passages[index], ...answer.passages.filter((_, at) => at !== index)];
+    return { ...record, answers: { ...record.answers, [question]: { ...answer, passages } } };
 }
