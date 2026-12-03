@@ -28,22 +28,24 @@ class BoundedInvestigationRoute(APIRoute):
 investigation_router=APIRouter(prefix="/{project_id}/investigation",route_class=BoundedInvestigationRoute)
 
 
-def response(project_id,row,document,db):
+def response(project_id, row, document, db, include_peer_reviews=False):
     body=service.representation(db,project_id,row,document)
+    if not include_peer_reviews:
+        body['document']['manuscript'].pop('peer_reviews', None)
     return JSONResponse(body,headers={'ETag':service.etag(project_id,body['revision']),'Cache-Control':'private, no-store'})
 
 
 @investigation_router.get("")
-def get_investigation(project_id:UUID,db:Session=Depends(get_db),actor:CurrentUser=Depends(get_required_user)):
+def get_investigation(project_id:UUID,db:Session=Depends(get_db),actor:CurrentUser=Depends(get_required_user),include_peer_reviews:bool=False):
     service.access(db,project_id,actor.id)
     row,document=service.read_document(db,project_id)
-    return response(project_id,row,document,db)
+    return response(project_id,row,document,db,include_peer_reviews)
 
 
 @investigation_router.put("")
-def put_investigation(project_id:UUID,request:SaveInvestigation,if_match:str|None=Header(None),db:Session=Depends(get_db),actor:CurrentUser=Depends(get_required_user)):
+def put_investigation(project_id:UUID,request:SaveInvestigation,if_match:str|None=Header(None),db:Session=Depends(get_db),actor:CurrentUser=Depends(get_required_user),include_peer_reviews:bool=False):
     row,document=service.save(db,project_id,actor.id,request,if_match)
-    return response(project_id,row,document,db)
+    return response(project_id,row,document,db,include_peer_reviews)
 
 
 @investigation_router.post("/connection-check")
@@ -132,7 +134,7 @@ async def run_draft_request(project_id:UUID,request_id:UUID,db:Session=Depends(g
 
 
 @investigation_router.post("/import/preview")
-def preview_import(project_id:UUID,bundle:dict,db:Session=Depends(get_db),actor:CurrentUser=Depends(get_required_user)):
+def preview_import(project_id:UUID,bundle:dict,db:Session=Depends(get_db),actor:CurrentUser=Depends(get_required_user),include_peer_reviews:bool=False):
     import json
     from uuid import uuid4
     from pydantic import ValidationError
@@ -143,6 +145,12 @@ def preview_import(project_id:UUID,bundle:dict,db:Session=Depends(get_db),actor:
     try: document=InvestigationDocument.model_validate(bundle['document']).model_dump(mode='json')
     except (KeyError,ValidationError) as error:raise HTTPException(422,'Invalid investigation bundle') from error
     entities=[*document['claims'],*document['findings'],*document['relations'],*document['manuscript']['sections'],*[b for s in document['manuscript']['sections'] for b in s['blocks']]]
+    manuscript = document['manuscript']
+    if include_peer_reviews:
+        for review in manuscript['peer_reviews']:
+            entities.extend([review, *review['items']])
+    elif manuscript.pop('peer_reviews'):
+        raise HTTPException(422, 'Refresh OpenPaper to import a bundle with peer reviews.')
     mapping={entity['id']:str(uuid4()) for entity in entities}
     # Paper identities are local to the exporting project. Imported entities receive new IDs.
     positions = {}

@@ -23,6 +23,7 @@ import { quotation } from "@/lib/investigation-preview";
 import { Button } from "@/components/ui/button";
 import { useProjectWorkspace } from "@/components/project/ProjectWorkspaceProvider";
 import { useInvestigation } from "@/components/project/InvestigationProvider";
+import { PeerReviews } from "./PeerReviews";
 import { DraftAssistant } from "@/components/project/DraftAssistant";
 import { EmptyState, FoldedPreview, ProseField, ViewFrame, newId, useCanEdit } from "./shared";
 
@@ -157,6 +158,8 @@ export function DraftView() {
                     </p>
                 )}
             </header>
+
+            {loaded && <PeerReviews key={projectId} />}
 
             {!loaded && (
                 <p className="text-sm text-muted-foreground">

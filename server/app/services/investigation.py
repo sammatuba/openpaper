@@ -166,6 +166,9 @@ def save(db:Session, project_id, actor_id, request, if_match):
         except ValueError as error:raise HTTPException(400,'Malformed If-Match') from error
         if if_match!=current: raise HTTPException(412,'Investigation changed',headers={'ETag':current})
         document=request.document.model_dump(mode='json')
+        if 'peer_reviews' not in request.document.manuscript.model_fields_set and old['manuscript'].get('peer_reviews'):
+            # Earlier clients save manuscripts without the review register.
+            document['manuscript']['peer_reviews'] = copy.deepcopy(old['manuscript']['peer_reviews'])
         old_findings={f['id']:f for f in old['findings']}
         old_blocks={b['id']:b for s in old['manuscript']['sections'] for b in s['blocks']}
         # Never trust a client/import quotation snapshot as a source grant.

@@ -85,9 +85,48 @@ const sha=text=>createHash('sha256').update(text).digest('hex');
    else{unexpected.push(request.method()+' '+p);status=500;body={detail:'Unexpected test request'};}
    return route.fulfill({status,headers,contentType:'application/json',body:JSON.stringify(body)});
   });
-  await page.goto(`${base}/projects/${projectId}/overview`);
+  if (process.env.OPENPAPER_PEER_REVIEW_ONLY === '1') page.setDefaultNavigationTimeout(120000);
+  else await page.goto(`${base}/projects/${projectId}/overview`);
   const workspace=page.getByRole('region',{name:'Investigation workspace'});
   const nav=page.getByRole('navigation',{name:'Project destinations'});
+  async function checkPeerReviews() {
+    // A review can start from a project's brief before a manuscript section exists.
+  project.description = '## Reviewer 1\n\nCheck the release.\n\n### Pending revisions\n\n- [ ] Compare the versions.';
+  await page.goto(`${base}/projects/${projectId}/draft`);
+  const reviewPanel = workspace.locator('details').filter({has: page.locator('summary').filter({hasText: /^Peer review/})}).first();
+  await reviewPanel.locator('summary').first().click();
+  await reviewPanel.getByRole('button',{name:'Track these requests'}).click();
+  await reviewPanel.getByLabel('Author response').fill('Compared the records.');
+  await reviewPanel.getByLabel('Manuscript location or evidence').fill('Table 2');
+  await reviewPanel.getByLabel('Revision status',{exact:true}).selectOption('addressed');
+  await page.getByRole('button',{name:'Save investigation',exact:true}).click();
+  await page.getByRole('button',{name:'Save investigation',exact:true,disabled:true}).waitFor();
+  assert.equal(saved.manuscript.peer_reviews[0].items[0].response,'Compared the records.');
+  project.description += '\n- [ ] Explain the denominator.';
+  await page.reload();
+  await reviewPanel.locator('summary').first().click();
+  await reviewPanel.getByRole('button',{name:'Track these requests'}).click();
+  assert.equal(await reviewPanel.getByLabel('Revision status',{exact:true}).count(),2);
+  assert.equal(await reviewPanel.getByLabel('Revision status',{exact:true}).first().inputValue(),'addressed');
+  await reviewPanel.getByLabel('Revision status',{exact:true}).first().selectOption('pending');
+  await page.getByRole('button',{name:'Save investigation',exact:true}).click();
+  await page.getByRole('button',{name:'Save investigation',exact:true,disabled:true}).waitFor();
+  assert.equal(saved.manuscript.peer_reviews.length,1);
+  assert.equal(saved.manuscript.peer_reviews[0].items.length,2);
+  }
+  if (process.env.OPENPAPER_PEER_REVIEW_ONLY === '1') {
+    await checkPeerReviews();
+    project.role='viewer';
+    await page.reload();
+    const summary = workspace.locator('summary').filter({hasText: /^Peer review/}).first();
+    await summary.click();
+    assert.equal(await workspace.getByLabel('Author response').first().inputValue(),'Compared the records.');
+    assert.equal(await workspace.getByRole('button',{name:'Add peer review'}).count(),0);
+    assert.equal(await workspace.getByLabel('Revision status',{exact:true}).first().isDisabled(),true);
+    console.log('Review intake, response, append, reopen, persistence and viewer permissions passed at',width);
+    await page.close();
+    continue;
+  }
   const noOverflow=async label=>assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,label+' has no horizontal page overflow at '+width);
   const evidenceGroup=()=>workspace.getByRole('group',{name:'Evidence for the next paragraph'}).first();
   // The per-section add panel is collapsed once the manuscript has content.
@@ -451,6 +490,7 @@ const sha=text=>createHash('sha256').update(text).digest('hex');
    await nav.getByRole('link',{name:'Write',exact:true}).click();await workspace.getByLabel('Paragraph',{exact:true}).first().waitFor();await noOverflow('Write');await page.waitForTimeout(400);await page.screenshot({path:path.join(artifacts,`write${suffix}-${width}.png`),fullPage:true});
   }
   sourceChanged=true;await page.reload();await workspace.getByText('Evidence changed — review needed',{exact:false}).first().waitFor();assert.equal(await workspace.getByLabel('Paragraph',{exact:true}).first().inputValue(),'Unsaved paragraph survives a conflict.');await page.waitForTimeout(400);await page.screenshot({path:path.join(artifacts,`draft-source-changed-${width}.png`),fullPage:true});
+  await checkPeerReviews();
   project.role='viewer';await page.goto(`${base}/projects/${projectId}/evidence`);await workspace.getByRole('heading',{name:'Evidence',exact:true}).waitFor();if(!(await workspace.getByLabel('Observed result',{exact:true}).first().isVisible().catch(()=>false)))await workspace.locator('article[id^="finding-"]').first().locator('button[aria-expanded]').first().click();assert.equal(await workspace.getByLabel('Observed result',{exact:true}).first().getAttribute('readonly'),'');assert.equal(await page.getByRole('button',{name:'Save investigation',exact:true}).count(),0,'Viewers are not offered Save');{const region=await openPreview();await region.getByRole('radio',{name:'Full',exact:true}).click();assert.equal(await region.getAttribute('data-level'),'full','Viewers can fold the preview');assert.equal(await region.locator('input,textarea,[contenteditable]').count(),0);await closePreview();}await workspace.getByLabel('Select for comparison').first().check();await workspace.getByText('Selected comparison',{exact:true}).waitFor();await workspace.getByRole('button',{name:'Open PDF source',exact:true}).first().click();await page.locator('.page[data-page-number="1"] canvas').first().waitFor();await page.getByRole('button',{name:'Close reader',exact:true}).click();assert.equal(await workspace.getByRole('button',{name:'Open PDF source',exact:true}).first().isEnabled(),true);
   sourceChanged = false;
   const [longFinding, unboundFinding] = saved.findings;
@@ -533,6 +573,6 @@ const sha=text=>createHash('sha256').update(text).digest('hex');
   assert.equal(lineRequests.length,firstRedactedRead);
   project.role='admin';failProject=true;await page.goto(`${base}/projects/${projectId}/overview`);await page.getByRole('main').getByRole('alert').filter({hasText:/./}).first().waitFor();assert.equal(await page.getByLabel('Question',{exact:true}).count(),0,'A failed project request does not render a read-only case');failProject=false;
   assert.deepEqual(errors,[]);assert.deepEqual(unexpected,[]);await page.close();
- }console.log('Production desktop/mobile manual/assistant insertion-discard, reload/conflict, folded previews on Overview, Evidence and Write without requests or storage, AI/human/quotation attribution, finding link with unsaved prose, viewer preview and PDF, brief-only initialization and theme preservation passed.');}
+ }if (process.env.OPENPAPER_PEER_REVIEW_ONLY !== '1') console.log('Production desktop/mobile manual/assistant insertion-discard, reload/conflict, folded previews on Overview, Evidence and Write without requests or storage, AI/human/quotation attribution, finding link with unsaved prose, viewer preview and PDF, brief-only initialization and theme preservation passed.');}
  finally{await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

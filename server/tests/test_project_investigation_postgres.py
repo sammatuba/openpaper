@@ -96,6 +96,74 @@ class InvestigationPostgresTests(unittest.IsolatedAsyncioTestCase):
             with self.Session() as db:
                 self.assertEqual(db.get(ProjectInvestigation,project).document['findings'][0]['source']['quote'],'Exact result α.')
 
+    async def test_review_survives_legacy_save(self):
+        import httpx
+        from fastapi import FastAPI
+        from app.api.projects.project_investigation_api import investigation_router
+        from app.auth.dependencies import get_required_user
+        from app.database.database import get_db
+
+        owner, viewer, _, project, _ = self.seed()
+        app = FastAPI()
+        app.include_router(investigation_router)
+        actor = SimpleNamespace(id=owner)
+        app.dependency_overrides[get_required_user] = lambda: actor
+        def database():
+            with self.Session() as db:
+                yield db
+        app.dependency_overrides[get_db] = database
+        url = f'/{project}/investigation'
+        aware = url + '?include_peer_reviews=true'
+        review = {'id': str(uuid4()), 'reviewer': 'Reviewer 1', 'feedback': 'Check the version.',
+                  'items': [{'id': str(uuid4()), 'request': 'Compare versions.'}]}
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://test') as client:
+            initial = await client.get(aware)
+            document = initial.json()['document']
+            document['manuscript']['peer_reviews'] = [review]
+            added = await client.put(aware, json={'document': document}, headers={'If-Match': initial.headers['etag']})
+            self.assertEqual(added.status_code, 200, added.text)
+            self.assertEqual(added.json()['document']['manuscript']['peer_reviews'][0]['items'][0]['status'], 'pending')
+            legacy = await client.get(url)
+            draft = legacy.json()['document']
+            self.assertNotIn('peer_reviews', draft['manuscript'])
+            draft['manuscript']['title'] = 'Revised title'
+            saved = await client.put(url, json={'document': draft}, headers={'If-Match': legacy.headers['etag']})
+            self.assertEqual(saved.status_code, 200, saved.text)
+            self.assertNotIn('peer_reviews', saved.json()['document']['manuscript'])
+            actor.id = viewer
+            restored = (await client.get(aware)).json()['document']
+            self.assertEqual(restored['manuscript']['peer_reviews'][0]['feedback'], review['feedback'])
+            self.assertEqual(restored['manuscript']['title'], 'Revised title')
+            self.assertEqual((await client.put(aware, json={'document': restored}, headers={'If-Match': saved.headers['etag']})).status_code, 403)
+            md = await client.get(url + '/export?format=markdown')
+            self.assertNotIn(review['feedback'], md.text)
+            bundle = await client.get(url + '/export?format=bundle')
+            self.assertEqual(bundle.json()['document']['manuscript']['peer_reviews'], restored['manuscript']['peer_reviews'])
+
+            actor.id = owner
+            preview_url = url + '/import/preview'
+            archive = bundle.json()
+            self.assertEqual((await client.post(preview_url, json=archive)).status_code, 422)
+            preview = await client.post(preview_url + '?include_peer_reviews=true', json=archive)
+            self.assertEqual(preview.status_code, 200, preview.text)
+            imported = preview.json()['document']['manuscript']['peer_reviews'][0]
+            original = restored['manuscript']['peer_reviews'][0]
+            self.assertNotEqual(imported['id'], original['id'])
+            self.assertNotEqual(imported['items'][0]['id'], original['items'][0]['id'])
+            imported['id'] = original['id']
+            imported['items'][0]['id'] = original['items'][0]['id']
+            self.assertEqual(imported, original)
+
+            del archive['document']['manuscript']['peer_reviews']
+            legacy_preview = await client.post(preview_url, json=archive)
+            self.assertEqual(legacy_preview.status_code, 200, legacy_preview.text)
+            draft = legacy_preview.json()['document']
+            self.assertNotIn('peer_reviews', draft['manuscript'])
+            applied = await client.put(url, json={'document': draft}, headers={'If-Match': saved.headers['etag']})
+            self.assertEqual(applied.status_code, 200, applied.text)
+            after = (await client.get(aware)).json()['document']
+            self.assertEqual(after['manuscript']['peer_reviews'], [original])
+
     async def test_dated_paper_source_read_save_and_export(self):
         # Papers store publish_date as a timestamp. Every imported paper with a known date has one.
         import httpx

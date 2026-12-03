@@ -120,7 +120,23 @@ class Section(Record):
     title: Label
     blocks: list[Block] = Field(default_factory=list,max_length=1000)
 
+class RevisionItem(Record):
+    id: UUID
+    request: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
+    status: Literal["pending", "in_progress", "addressed"] = "pending"
+    response: Text = ""
+    location: Label = ""
+
+
+class PeerReview(Record):
+    id: UUID
+    reviewer: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
+    feedback: Annotated[str, StringConstraints(min_length=1, max_length=20000)]
+    items: list[RevisionItem] = Field(min_length=1, max_length=100)
+
+
 class Manuscript(Record):
+    peer_reviews: list[PeerReview] = Field(default_factory=list, max_length=50)
     title: Label = ""
     sections: list[Section] = Field(default_factory=list,max_length=30)
 
@@ -148,6 +164,8 @@ class InvestigationDocument(Record):
         blocks=[b for s in self.manuscript.sections for b in s.blocks]
         if len(blocks)>1000: raise ValueError("Too many blocks")
         entities.extend(blocks)
+        for review in self.manuscript.peer_reviews:
+            entities.extend([review, *review.items])
         if len({e.id for e in entities})!=len(entities): raise ValueError("Duplicate object ID")
         triples=set()
         for r in self.relations:
