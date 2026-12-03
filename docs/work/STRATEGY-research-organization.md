@@ -152,12 +152,19 @@ In this repository: the moved files are removed, with pointers at [PROTOCOL-prov
 
 Backups needed no change. The nightly job `openpaper-backup-nightly` is enabled and last succeeded on 2026-12-03 at 18:30 UTC, with 14 dumps kept. The newest dump (17.9 MB) was restored into a disposable local PostgreSQL 18 cluster with zero errors, 152 seconds including the download. It held 66 tables at migration head `project_reading_02`: 85 papers, 50,391 passages, 126 project-paper links, 2 saved investigations, 0 reading records and 1 user. The dump and the cluster were removed afterwards. The drill covered the database only. Paper files were not tested, and the dumps still sit in the same bucket as those files.
 
-Left as they were:
+Closed later the same day, on the owner's instruction "move ai safety to private then resolve loose ends":
 
-- **Nothing is pushed.** The `ai-safety` and `openpaper` remotes on GitHub are public; `critical-infrastructure-research` is private. Whether to push `ai-safety`, or change its visibility first, is the owner's decision.
-- **The TARA application notes stay at `ps/other/tara/`.** They hold personal application answers, and a tracked path in a repository with a public remote is the wrong place for them.
+- **`ai-safety` is private on GitHub.** It was public with no forks or stars. A request without a login now returns 404. Its three commits of the day are pushed, and so is the one in `critical-infrastructure-research`.
+- **The TARA application notes are in the capstone folder**, at `projects/2026-11-tara-project/history/`, body unchanged. `ps/other/tara/` no longer exists.
+- **`ai-safety/ROADMAP.md` carries a dated status section** that says which phases of the October plan changed.
+- **A stale link in `critical-infrastructure-research`** left over from its promotion to a top-level repository is fixed.
+
+Still open:
+
 - **Every binding is local.** None was checked against the live account.
-- **No exported bundle is saved yet** in any bound folder. That needs a signed-in session.
+- **No exported bundle is saved yet** in any bound folder.
+
+Both need a signed-in session, which this work did not create.
 
 ## What was inspected
 
