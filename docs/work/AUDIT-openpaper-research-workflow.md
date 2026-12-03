@@ -35,3 +35,42 @@ The versioned research core is a migration boundary. Conversion locks the projec
 - Hosted browser checks used intercepted account, paper and provider data. Real health returned HTTP 200 and an anonymous POST to the new connection endpoint returned HTTP 401 on both hosts. An account-owner walkthrough and an assessment of live coaching quality remain open.
 - Full server unit discovery exited successfully. The three focused connection tests, the isolated PostgreSQL suite, all 21 jobs tests, the client unit scripts and six operator pilot tests passed. The freshness comparison used the actual server dependency and representation functions with controlled source hashes.
 - Automatic approval review rejected the independent MEOS reviewer because its configured external destination could receive private repository contents. This report records the local audit. No independent verdict was obtained.
+
+## Follow-up, 4 December 2026
+
+The owner asked for an audit of the current state and improvements. The live service, GitHub `master` and the working tree were read again, the four findings above were checked in the code, and two of the three open ones were worked on and released.
+
+### State found
+
+| Area | Found | Done |
+| --- | --- | --- |
+| Records | `current.json` and the peer-review verification record said the tracker was verified locally with `openpaper-00050-qag` live. Cloud Run reported `openpaper-00052-rob` at 100%. Both records were uncommitted. | Corrected and committed. |
+| High: claim-only paragraphs | Fixed in `a8f9fc6a`. Its regression test still passes. | None. |
+| Medium: reading capture | Open. Capture took the first passage under question 3 whatever its standing. | Part fixed, below. |
+| Medium: connector resume | Open. The resume tool returned the description, papers and private annotations only. | Fixed, below. |
+| Medium: coaching accounting | Open and unchanged. It needs the owner's decision on which allowance pays, and matters little with one author. | None. |
+| Baseline checks | Server unit discovery, the isolated PostgreSQL suite, jobs, research-script and client unit tests, type check and lint all passed before any change. | None. |
+| Backups | The nightly job is enabled and succeeded on each of the five nights to 2026-12-04 02:30 Manila time. The bucket contents were not listed. | None. |
+| Cloud access | The WSL `personal` gcloud configuration names the work account, which the project refuses. Reads, the build and the release here used the project's own account for the process only (`CLOUDSDK_CORE_ACCOUNT`); the configuration was not changed. | Left for the owner. |
+| Leftovers | The tag `canvas-check` still points at `openpaper-00048-saf`. Revisions back to `openpaper-00024-gzp` and their images remain. The migrate job names `server:master-c3d53fdc` (no migration has been added since) and the backup job `backup:master-9fb3c91c`. | Nothing deleted or repointed. |
+
+### Connector resume
+
+`get_project_context` now adds, on its first page, the saved question, the provisional answer, the saved revision and counts of claims, findings by source status, connections, paragraphs needing review and reviewer requests. A new read-only tool, `get_project_investigation`, returns the case fields, the active claims with the findings that support, challenge or qualify them, each finding with its source status, the manuscript outline and the reviewer requests. Both read through the same access-checked representation as the browser. Claims and findings are paged ten at a time. Long texts, more than twelve findings on a claim, more than ten reviews and more than sixty requests are cut, counted and flagged. Reading records are not included. [Reader](../../server/app/mcp/research.py) · [Tool](../../server/app/mcp/server.py)
+
+A connected ChatGPT session lists a server's tools when the connector is added or refreshed, so the new tool appears after a refresh. The summary inside `get_project_context` needs none.
+
+### Reading capture
+
+The first passage under question 3 is the one a captured finding carries, and the reader chooses it: with more than one passage, each other passage offers “Use for the finding”, which moves it first. Before capture the box says whether passage 1 anchors the finding or goes as a quotation only and why, whether a later passage was located and could anchor it, and how many passages stay in the reader's own record. Capture waits while passage 1 is being located, for at most fifteen seconds. A passage keeps its located lines when it is moved or one before it is removed. The note on an unanchored finding now gives the lines that were found and why the finding is not anchored there, where it used to say “not located”. [Guide](../../client/src/components/project/reading/ReadGuide.tsx) · [Record](../../client/src/lib/reading.ts)
+
+Still open from that finding: sharing more than one passage with a finding, and passages for the method or the limitations. A finding has one source, read by Evidence, Write, the canvas, the drafting assistant and the exports, and a quotation shared this way must be withheld when its paper leaves the project. That needs a decision on the stored form before code.
+
+### Checks run
+
+- Server unit discovery ran 740 tests with 155 skipped. The isolated PostgreSQL harness ran 233 tests. A new HTTP test saves a question, a claim, a finding, a paragraph and a review through the browser route, then reads both connector entry points as owner and viewer after an edited question, a competing claim, an archived claim, a long review and a removed paper, and checks the refusal for an outsider. The protocol test calls both tools as the owner and as another user.
+- Client unit scripts, type check, lint on the two changed sources and the production build passed. The reading-record journey, extended to choose a passage, passed at 1440 and 390 pixels on the local build. Reading-companion, reading-first, investigation and canvas journeys passed locally.
+- An independent reviewer (a fresh Claude agent; `./meos review` is refused from the Windows session) returned “accept with minor fixes”. Fixed: the locating guard lost when a passage moved, the unanchored note, connections counted against archived claims, the paper of an unbound finding missing from the connector, cut lists without a flag, and the size of one answer. Not changed: the page keeps focus on a control with the same name after a move, with the new order announced politely; a project converted to the versioned store still serves its retained document, as the browser does.
+- Commits `9d98c2da` and `75e8941c`. Cloud Build `019c695c-bac7-44f1-87d9-21436cf8995a` built all five images from a clean export of `5a7dce01`, which adds only records to those commits. Client and server were staged together on `openpaper-00054-sos` at zero traffic, then given 100%. The previous revision is `openpaper-00052-rob`.
+- On staging and the public hostname, health and the project pages returned 200 and anonymous requests to the investigation and to the new tool returned 401. The reading-record journey timed out once on the first staging run, at the save after a passage is removed from question 4, a step this change does not touch. It then passed twice on staging and once on the public hostname at both widths. The cause of that one timeout is not known. Companion, investigation and canvas journeys passed on staging. Hosted journeys use intercepted account, paper and provider data.
+- Not checked: the new tool called from a signed-in connector against live data, and an owner walkthrough of choosing a passage on a real paper.

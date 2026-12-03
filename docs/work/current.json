@@ -1,6 +1,6 @@
 {
-  "intent": "docs/work/STRATEGY-evidence-handoffs.md",
-  "phase": "Manuscript freshness for indirectly cited evidence deployed and verified on the hosted app.",
+  "intent": "docs/work/AUDIT-openpaper-research-workflow.md",
+  "phase": "Peer-review tracker, connector resume of the saved investigation and reader-chosen finding passage are live on openpaper-00054-sos.",
   "branch": "master",
   "gcp": {
     "project": "openpaper-sammatuba",
@@ -8,9 +8,9 @@
     "region": "asia-southeast1",
     "public_url": "https://openpaper-1061746501640.asia-southeast1.run.app"
   },
-  "next_action": "Implement researcher-selected passages in reading capture, following the evidence handoff strategy.",
+  "next_action": "Refresh the ChatGPT connector so get_project_investigation is listed, and try it on a live project. Open from the 2026-12-04 audit follow-up (docs/work/AUDIT-openpaper-research-workflow.md): the stored form for sharing more than one passage with a finding, the coaching allowance, the Swarm PDF upload, and the gcloud personal configuration naming the work account. Research resumes at the provenance pilot design, which moved to ai-safety/projects/2026-12-provenance-pilot on 2026-12-04 (see research_organization).",
   "blocked_on": [],
-  "updated": "2026-12-02T11:36:10+00:00",
+  "updated": "2026-12-04",
   "done": [
     "bootstrap (project, billing, APIs, registry, SA, queue, GCS bucket+CORS+HMAC)",
     "Cloud Build 98fc719b: 5 images",
@@ -682,9 +682,11 @@
     "docs/work/INTENT-integrated-reader.md",
     "docs/work/INTENT-socratic-canvas.md",
     "docs/work/AUDIT-openpaper-research-workflow.md",
-    "docs/work/STRATEGY-evidence-handoffs.md"
+    "docs/work/STRATEGY-evidence-handoffs.md",
+    "docs/work/INTENT-manuscript-peer-review.md",
+    "docs/work/VERIFICATION-manuscript-peer-review.md"
   ],
-  "status": "Released on openpaper-00050-qag at 100% traffic.",
+  "status": "Released on openpaper-00054-sos at 100% traffic (images master-5a7dce01). Rollback is openpaper-00052-rob.",
   "blockers": [],
   "single_release_line": {
     "intent": "docs/work/INTENT-single-release-line.md",
