@@ -159,12 +159,8 @@ Closed later the same day, on the owner's instruction "move ai safety to private
 - **`ai-safety/ROADMAP.md` carries a dated status section** that says which phases of the October plan changed.
 - **A stale link in `critical-infrastructure-research`** left over from its promotion to a top-level repository is fixed.
 
-Still open:
-
-- **Every binding is local.** None was checked against the live account.
-- **No exported bundle is saved yet** in any bound folder.
-
-Both need a signed-in session, which this work did not create.
+- **All four bindings are checked against the live account**, and each bound folder holds a dated copy of its project under `openpaper-snapshots/2026-12-04/`: the brief and the list of papers. The owner approved a temporary owner session for this. It took two, because the first request of the first one failed while the service started. The tool reported each session deleted; no separate query confirmed it.
+- **Only one project has a saved investigation**: the shared-brief capstone candidate, at revision 7 with 5 claims and 16 findings. A copy is in the capstone folder. The other four keep their question and review lists in the project brief.
 
 ## What was inspected
 
