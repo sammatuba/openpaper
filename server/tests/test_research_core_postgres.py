@@ -35,10 +35,10 @@ class ResearchCorePostgresTests(unittest.IsolatedAsyncioTestCase):
         def utf8(connection, record): connection.set_client_encoding("UTF8")
         cls.engine.dialect._json_serializer = lambda value: json.dumps(value, ensure_ascii=False)
         cls.engine.dispose()
-        order = (Conversation, Message, ProjectInvestigation, ProjectDraftRequest, ResearchSourceVersion, ResearchEntity,
+        order = (Conversation, Message, ProjectDraftRequest, ResearchSourceVersion, ResearchEntity,
                  ResearchEntityRevision, ResearchRelation, ReviewProtocol, ReviewReport, ReviewReportVersion,
                  ReviewOccurrence, ReviewStudy, ReviewReportStudy, ReviewCandidate, ReviewDecision, ReviewMappingEvent,
-                 ResearchProposal, MeteredPriceTable, MeteredOperation)  # research_projects comes from the shared harness
+                 ResearchProposal, MeteredPriceTable, MeteredOperation)  # research_projects and project_investigations come from the shared harness
         with cls.engine.begin() as conn:
             conn.execute(cls.text("CREATE SEQUENCE IF NOT EXISTS research_event_seq"))
             for model in order: model.__table__.create(conn)

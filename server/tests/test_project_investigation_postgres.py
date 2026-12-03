@@ -18,7 +18,7 @@ class InvestigationPostgresTests(unittest.IsolatedAsyncioTestCase):
         cls.engine.dialect._json_serializer=lambda value:json.dumps(value,ensure_ascii=False)
         cls.engine.dispose()
         from app.database.models import ProjectInvestigation
-        with cls.engine.begin() as conn: ProjectInvestigation.__table__.create(conn)
+        with cls.engine.begin() as conn: ProjectInvestigation.__table__.create(conn, checkfirst=True)
 
     @classmethod
     def tearDownClass(cls):
@@ -95,6 +95,140 @@ class InvestigationPostgresTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(again.status_code,200,again.text)
             with self.Session() as db:
                 self.assertEqual(db.get(ProjectInvestigation,project).document['findings'][0]['source']['quote'],'Exact result α.')
+
+    async def test_connector_resume_matches_the_browser(self):
+        import httpx
+        from fastapi import FastAPI
+        from app.api.projects.project_investigation_api import investigation_router
+        from app.auth.dependencies import get_required_user
+        from app.database.database import get_db
+        from app.mcp.research import ResearchReader
+
+        owner, viewer, outsider, project, paper = self.seed()
+        app = FastAPI()
+        app.include_router(investigation_router)
+        app.dependency_overrides[get_required_user] = lambda: SimpleNamespace(id=owner)
+        def database():
+            with self.Session() as db:
+                yield db
+        app.dependency_overrides[get_db] = database
+        url = f'/{project}/investigation?include_peer_reviews=true'
+
+        def connector(user, **page):
+            with self.Session() as db:
+                reader = ResearchReader(db, SimpleNamespace(id=user), 'https://papers.test')
+                return reader.context(str(project))['investigation'], reader.investigation(str(project), **page)
+
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://test') as client:
+            summary, detail = connector(owner)
+            self.assertEqual((summary['revision'], summary['saved'], summary['question']), (0, False, ''))
+            self.assertEqual((detail['claims'], detail['findings'], detail['next_offset']), ([], [], None))
+
+            first = await client.get(url)
+            document = first.json()['document']
+            source = (await client.get(f'/{project}/investigation/sources/{paper}?start_line=2&line_count=1')).json()
+            finding, claim, rival = str(uuid4()), str(uuid4()), str(uuid4())
+            document['case']['question'] = 'Does scale help?'
+            document['case']['provisional_answer'] = 'Probably.'
+            document['findings'] = [{'id': finding, 'label': 'Observed result', 'observed_result': 'Accuracy rose.',
+                                     'setup': {'task': 'Held-out arithmetic'},
+                                     'source': {'kind': 'anchored', 'paper_id': str(paper), 'start_line': 2, 'end_line': 2,
+                                                'quote': source['text'], 'source_sha256': source['source_sha256'],
+                                                'quote_sha256': source['quote_sha256']}}]
+            document['claims'] = [{'id': claim, 'statement': 'Scale helps.', 'reasoning': 'r' * 1600}]
+            document['relations'] = [{'id': str(uuid4()), 'claim_id': claim, 'finding_id': finding, 'relation': 'supports',
+                                      'rationale': 'A direct result.'}]
+            document['manuscript']['sections'] = [{'id': str(uuid4()), 'title': 'Argument', 'blocks': [
+                {'id': str(uuid4()), 'kind': 'paragraph', 'text': 'Scale appears to help.', 'claim_ids': [claim]}]}]
+            document['manuscript']['peer_reviews'] = [{'id': str(uuid4()), 'reviewer': 'Reviewer 1', 'feedback': 'Two requests.', 'items': [
+                {'id': str(uuid4()), 'request': 'Report the held-out split.'},
+                {'id': str(uuid4()), 'request': 'Add a baseline.', 'status': 'addressed', 'response': 'Added.', 'location': 'Table 2'}]}]
+            saved = await client.put(url, json={'document': document}, headers={'If-Match': first.headers['etag']})
+            self.assertEqual(saved.status_code, 200, saved.text)
+
+            summary, detail = connector(owner)
+            self.assertEqual((summary['revision'], summary['saved']), (saved.json()['revision'], True))
+            self.assertEqual((summary['question'], summary['provisional_answer']), ('Does scale help?', 'Probably.'))
+            self.assertEqual(summary['counts'], {
+                'claims': 1, 'findings': 1, 'findings_by_source': {'current': 1}, 'connections': {'supports': 1},
+                'paragraphs': 1, 'paragraphs_needing_review': 0, 'reviewer_requests': {'pending': 1, 'addressed': 1}})
+            self.assertEqual(detail['revision'], summary['revision'])
+            self.assertEqual(detail['case']['question'], 'Does scale help?')
+            shown = detail['claims'][0]
+            self.assertEqual((shown['statement'], len(shown['reasoning']), shown['truncated_fields']), ('Scale helps.', 1500, ['reasoning']))
+            self.assertEqual(shown['evidence'], [{'finding_id': finding, 'finding': 'Observed result', 'relation': 'supports',
+                                                  'rationale': 'A direct result.', 'rationale_truncated': False, 'source_status': 'current'}])
+            self.assertEqual(detail['findings'][0]['source'], {
+                'status': 'current', 'paper_id': str(paper), 'title': 'Synthetic A', 'start_line': 2, 'end_line': 2,
+                'quote': 'Exact result α.', 'quote_truncated': False})
+            self.assertEqual(detail['findings'][0]['setup'], {'task': 'Held-out arithmetic'})
+            manuscript = detail['manuscript']
+            self.assertEqual(manuscript['sections'][0]['paragraphs'], 1)
+            self.assertEqual([item['status'] for item in manuscript['peer_reviews'][0]['requests']], ['pending', 'addressed'])
+            self.assertEqual(manuscript['peer_reviews'][0]['requests'][1]['location'], 'Table 2')
+
+            # The question is revised and a competing claim added in the browser; a viewer's connector reads both.
+            document = saved.json()['document']
+            document['case']['question'] = 'Does scale help on held-out tasks?'
+            document['claims'].append({'id': rival, 'statement': 'The gain is memorisation.'})
+            document['relations'].append({'id': str(uuid4()), 'claim_id': rival, 'finding_id': finding, 'relation': 'challenges'})
+            revised = await client.put(url, json={'document': document}, headers={'If-Match': saved.headers['etag']})
+            self.assertEqual(revised.status_code, 200, revised.text)
+            summary, detail = connector(viewer)
+            self.assertEqual((summary['revision'], summary['question']), (revised.json()['revision'], 'Does scale help on held-out tasks?'))
+            self.assertEqual(summary['counts']['connections'], {'supports': 1, 'challenges': 1})
+            self.assertEqual([item['statement'] for item in detail['claims']], ['Scale helps.', 'The gain is memorisation.'])
+            self.assertEqual(detail['claims'][1]['evidence'][0]['relation'], 'challenges')
+            _, page = connector(viewer, limit=1)
+            self.assertEqual((len(page['claims']), page['claims_total'], page['next_offset']), (1, 2, 1))
+            _, rest = connector(viewer, offset=1, limit=1)
+            self.assertEqual(([item['id'] for item in rest['claims']], rest['findings'], rest['next_offset']), ([rival], [], None))
+            self.assertNotIn('case', rest)
+            self.assertNotIn('manuscript', rest)
+
+            # An archived claim leaves the counts and the pages together, an unbound finding still names its
+            # paper, and what a long review loses is flagged.
+            document = revised.json()['document']
+            document['claims'][1]['archived'] = True
+            document['findings'].append({'id': str(uuid4()), 'label': 'From reading',
+                                         'source': {'kind': 'unbound', 'origin_locator': str(paper), 'notes': 'From reading “Synthetic A”.'}})
+            document['manuscript']['peer_reviews'].append({'id': str(uuid4()), 'reviewer': 'Reviewer 2', 'feedback': 'Many.', 'items': [
+                {'id': str(uuid4()), 'request': f'Request {number}.'} for number in range(61)]})
+            trimmed = await client.put(url, json={'document': document}, headers={'If-Match': revised.headers['etag']})
+            self.assertEqual(trimmed.status_code, 200, trimmed.text)
+            summary, detail = connector(owner)
+            self.assertEqual((summary['counts']['claims'], summary['counts']['connections']), (1, {'supports': 1}))
+            self.assertEqual(summary['counts']['reviewer_requests'], {'pending': 62, 'addressed': 1})
+            self.assertEqual((detail['claims_total'], detail['archived']), (1, {'claims': 1, 'findings': 0}))
+            self.assertEqual([item['statement'] for item in detail['claims']], ['Scale helps.'])
+            self.assertFalse(detail['claims'][0]['evidence_cut'])
+            self.assertEqual(detail['findings'][1]['source'], {
+                'status': 'unbound', 'origin': str(paper), 'notes': 'From reading “Synthetic A”.', 'notes_truncated': False})
+            first_review, long_review = detail['manuscript']['peer_reviews']
+            self.assertEqual((len(long_review['requests']), long_review['requests_total'], long_review['requests_cut']), (58, 61, True))
+            self.assertEqual((first_review['requests_cut'], detail['manuscript']['peer_reviews_cut']), (False, False))
+            self.assertEqual(detail['manuscript']['reviewer_requests'], {'pending': 62, 'addressed': 1})
+
+            # The paper leaves the project: both entry points lose its text and flag the paragraph resting on it.
+            with self.engine.begin() as conn:
+                conn.execute(self.text('DELETE FROM project_paper WHERE project_id=:p'), {'p': project})
+            browser = (await client.get(url)).json()
+            self.assertEqual(browser['document']['findings'][0]['source']['kind'], 'redacted')
+            with self.Session() as db:
+                reader = ResearchReader(db, SimpleNamespace(id=owner), 'https://papers.test')
+                context, detail = reader.context(str(project)), reader.investigation(str(project))
+            self.assertNotIn('Exact result', str(context) + str(detail))
+            self.assertEqual(detail['findings'][0]['source'], {'status': 'unavailable', 'paper_id': str(paper)})
+            self.assertEqual(detail['claims'][0]['evidence'][0]['source_status'], 'unavailable')
+            self.assertEqual(context['investigation']['counts']['findings_by_source'], {'unavailable': 1, 'unbound': 1})
+            block = browser['document']['manuscript']['sections'][0]['blocks'][0]['id']
+            self.assertEqual(browser['validation']['blocks'][block], 'review_needed')
+            self.assertEqual(context['investigation']['counts']['paragraphs_needing_review'], 1)
+            self.assertEqual(detail['manuscript']['sections'][0]['needing_review'], 1)
+
+            with self.assertRaises(ValueError): connector(outsider)
+            for page in ({'limit': 11}, {'limit': 0}, {'offset': -1}):
+                with self.assertRaises(ValueError): connector(owner, **page)
 
     async def test_review_survives_legacy_save(self):
         import httpx

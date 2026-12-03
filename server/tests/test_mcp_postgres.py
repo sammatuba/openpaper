@@ -35,8 +35,8 @@ class MCPPostgresTests(unittest.TestCase):
                 PaperUploadJob.__table__.create(conn)
                 Paper.__table__.create(conn)
                 PaperNote.__table__.create(conn)
-                from app.database.models import Project, ProjectRole, ProjectPaper, Highlight, Annotation, PaperPassage, Subscription, MCPPaperImportRequest, ResearchProject
-                for model in (Project, ProjectRole, ProjectPaper, Highlight, Annotation, PaperPassage, Subscription, MCPPaperImportRequest, ResearchProject):
+                from app.database.models import Project, ProjectRole, ProjectPaper, Highlight, Annotation, PaperPassage, Subscription, MCPPaperImportRequest, ResearchProject, ProjectInvestigation
+                for model in (Project, ProjectRole, ProjectPaper, Highlight, Annotation, PaperPassage, Subscription, MCPPaperImportRequest, ResearchProject, ProjectInvestigation):
                     model.__table__.create(conn)
                 conn.execute(text("CREATE TABLE mcp_note_requests (user_id uuid NOT NULL, request_id uuid NOT NULL, paper_id uuid NOT NULL, content_hash text NOT NULL, PRIMARY KEY(user_id, request_id))"))
             cls.Session = sessionmaker(bind=cls.engine)
@@ -292,13 +292,14 @@ class MCPPostgresTests(unittest.TestCase):
         from fastmcp.server.auth.auth import AccessToken
         from fastmcp.server.auth.providers.google import GoogleProvider
         from app.mcp import server
-        owner, other, blocked, inactive, disallowed, paper = uuid4(), uuid4(), uuid4(), uuid4(), uuid4(), uuid4()
+        owner, other, blocked, inactive, disallowed, paper, project = uuid4(), uuid4(), uuid4(), uuid4(), uuid4(), uuid4(), uuid4()
         emails = {"owner": str(owner)+"@test", "other": str(other)+"@test", "blocked": str(blocked)+"@test", "inactive": str(inactive)+"@test", "disallowed": str(disallowed)+"@test"}
         with self.engine.begin() as conn:
             for name, uid in [("owner", owner), ("other", other), ("blocked", blocked), ("inactive", inactive), ("disallowed", disallowed)]:
                 conn.execute(self.text("INSERT INTO users (id,email,auth_provider,provider_user_id,is_active,is_blocked,is_email_verified) VALUES (:id,:email,'google',:provider,:active,:blocked,true)"), {"id":uid,"email":emails[name],"provider":name,"blocked":name == "blocked", "active":name != "inactive"})
             conn.execute(self.text("INSERT INTO papers (id,user_id,file_url,status,title,raw_content) VALUES (:p,:u,'x','reading','Private title','Collective reasoning evidence')"), {"p":paper,"u":owner})
             conn.execute(self.text("INSERT INTO paper_passages (paper_id,start_line,end_line,content,ts_vector) VALUES (:p,1,1,'Collective reasoning evidence',to_tsvector('english','Collective reasoning evidence'))"), {"p":paper})
+            conn.execute(self.text("INSERT INTO project (id,admin_id,title,description) VALUES (:p,:u,'Private project','')"), {"p":project,"u":owner})
         async def verify(_self, token):
             name = token if token in emails else "owner"
             claims = {"email": emails[name], "email_verified": token != "unverified", "aud": "wrong" if token == "wrong-audience" else "test-client"}
@@ -334,6 +335,16 @@ class MCPPostgresTests(unittest.TestCase):
                         note=await rpc("get_paper_note",{"paper_id":str(paper)})
                         self.assertEqual(note["content"],"Chosen synthesis")
                         self.assertEqual(first["etag"],note["etag"])
+                        # The resume tools answer over the protocol for the project's owner and for no one else.
+                        resumed=await rpc("get_project_context",{"project_id":str(project)})
+                        self.assertEqual(resumed["investigation"]["revision"],0)
+                        self.assertEqual(resumed["investigation"]["counts"]["claims"],0)
+                        saved=await rpc("get_project_investigation",{"project_id":str(project)})
+                        self.assertEqual((saved["revision"],saved["saved"],saved["claims"],saved["next_offset"]),(0,False,[],None))
+                        self.assertEqual(saved["case"]["question"],"")
+                        refused=await client.post("/api/mcp", headers={"accept":"application/json, text/event-stream", "authorization":"Bearer other", "mcp-protocol-version":"2025-03-26"}, json={"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"get_project_investigation","arguments":{"project_id":str(project)}}})
+                        self.assertIn('"isError":true', refused.text.replace(" ", ""))
+                        self.assertNotIn("Private project", refused.text)
                         from app.api import paper_upload_api
                         from unittest.mock import AsyncMock
                         from pathlib import Path

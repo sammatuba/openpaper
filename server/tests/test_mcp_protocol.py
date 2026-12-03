@@ -43,7 +43,8 @@ class MCPProtocolTests(unittest.IsolatedAsyncioTestCase):
                     import json
                     result=listing.json() if listing.headers.get("content-type","").startswith("application/json") else json.loads(next(line[6:] for line in listing.text.splitlines() if line.startswith("data: ")))
                     tools={t['name']:t for t in result['result']['tools']}
-                    self.assertEqual(len(tools),21)
+                    self.assertEqual(len(tools),22)
+                    self.assertTrue(tools['get_project_investigation']['annotations']['readOnlyHint'])
                     self.assertEqual(set(tools['import_paper_from_url']['inputSchema']['required']),
                                      {'project_id', 'request_id', 'url'})
                     self.assertIn('get_paper_import_status', tools)

@@ -144,9 +144,141 @@ class ResearchReader:
         for paper in rows[:limit]:
             papers.append({**self.metadata(paper), "note": self.note(str(paper.id), 4000),
                            "highlights": self.highlights(str(paper.id), 5), "annotations": self.annotations(str(paper.id), 5)})
-        return {"project": {"id": str(project.id), "title": (project.title or '')[:1000],
-                            "description": (project.description or '')[:8000],
-                            "description_truncated": len(project.description or '') > 8000,
-                            "url": f"{self.origin}/projects/{project.id}"},
-                "papers": papers, "next_offset": offset + limit if len(rows) > limit else None,
-                "private_context": "Only your own notes, highlights and annotations; shared paper access does not share private notes."}
+        result = {"project": {"id": str(project.id), "title": (project.title or '')[:1000],
+                              "description": (project.description or '')[:8000],
+                              "description_truncated": len(project.description or '') > 8000,
+                              "url": f"{self.origin}/projects/{project.id}"},
+                  "papers": papers, "next_offset": offset + limit if len(rows) > limit else None,
+                  "private_context": "Only your own notes, highlights and annotations; shared paper access does not share private notes."}
+        if offset == 0:
+            # The first page says where the investigation stands, so a resumed session starts from the saved question.
+            result["investigation"] = self.investigation_summary(project)
+        return result
+
+    def _investigation(self, project):
+        """The saved investigation exactly as the browser reads it: sources the project lost are redacted."""
+        from app.services import investigation as service
+        row, document = service.read_document(self.db, project.id)
+        return service.representation(self.db, project.id, row, document)
+
+    def investigation_summary(self, project):
+        body = self._investigation(project)
+        document, validation = body["document"], body["validation"]
+        case, truncated = clipped(document["case"], {"question": 2000, "provisional_answer": 2000})
+        findings = [f for f in document["findings"] if not f["archived"]]
+        active = {f["id"] for f in findings}
+        claims = {c["id"] for c in document["claims"] if not c["archived"]}
+        blocks = [b for s in document["manuscript"]["sections"] for b in s["blocks"]]
+        requests = [item for review in document["manuscript"].get("peer_reviews", []) for item in review["items"]]
+        return {
+            "revision": body["revision"], "saved": body["revision"] > 0,
+            "question": case["question"], "provisional_answer": case["provisional_answer"], "truncated_fields": truncated,
+            "counts": {
+                "claims": len(claims),
+                "findings": len(findings),
+                "findings_by_source": tally(validation["findings"][f["id"]] for f in findings),
+                # As the detail shows them: between a claim and a finding that are both still in use.
+                "connections": tally(r["relation"] for r in document["relations"] if r["finding_id"] in active and r["claim_id"] in claims),
+                "paragraphs": len(blocks),
+                "paragraphs_needing_review": sum(validation["blocks"][b["id"]] == "review_needed" for b in blocks),
+                "reviewer_requests": tally(item["status"] for item in requests),
+            },
+            "detail": "Call get_project_investigation for the claims, findings, their connections and reviewer requests.",
+        }
+
+    def investigation(self, project_id, offset=0, limit=10):
+        if offset < 0 or not 1 <= limit <= 10:
+            raise ValueError("Offset must be nonnegative; limit must be 1–10")
+        project = self.project(project_id)
+        body = self._investigation(project)
+        document, validation = body["document"], body["validation"]
+        claims = [c for c in document["claims"] if not c["archived"]]
+        findings = [f for f in document["findings"] if not f["archived"]]
+        by_id = {f["id"]: f for f in findings}
+
+        def claim(item):
+            fields, truncated = clipped(item, {"statement": 2000, "reasoning": 1500, "caveats": 1000})
+            linked = [r for r in document["relations"] if r["claim_id"] == item["id"] and r["finding_id"] in by_id]
+            return {"id": item["id"], **fields, "truncated_fields": truncated, "evidence_total": len(linked),
+                    "evidence_cut": len(linked) > EVIDENCE_PER_CLAIM,
+                    "evidence": [{"finding_id": r["finding_id"], "finding": by_id[r["finding_id"]]["label"][:200],
+                                  "relation": r["relation"], "rationale": r["rationale"][:300],
+                                  "rationale_truncated": len(r["rationale"]) > 300,
+                                  "source_status": validation["findings"][r["finding_id"]]} for r in linked[:EVIDENCE_PER_CLAIM]]}
+
+        def finding(item):
+            fields, truncated = clipped(item, {"label": 500, "observed_result": 1500, "author_interpretation": 800,
+                                               "our_interpretation": 800, "limitations": 800})
+            setup, setup_truncated = clipped(item["setup"], {key: 300 for key in item["setup"]})
+            source, status = item["source"], validation["findings"][item["id"]]
+            where = {"status": status}
+            if source["kind"] == "anchored":
+                where.update(paper_id=source["paper_id"], title=source.get("title", "")[:1000], start_line=source["start_line"],
+                             end_line=source["end_line"], quote=source["quote"][:800], quote_truncated=len(source["quote"]) > 800)
+            elif source["kind"] == "redacted":
+                where.update(paper_id=source["paper_id"])
+            else:
+                # A finding captured from a reading names its paper here until it is bound to lines.
+                where.update(origin=source.get("origin_locator", "")[:500], notes=source.get("notes", "")[:800],
+                             notes_truncated=len(source.get("notes", "")) > 800)
+            return {"id": item["id"], **fields, "setup": {key: value for key, value in setup.items() if value},
+                    "truncated_fields": truncated + ["setup." + key for key in setup_truncated], "source": where}
+
+        result = {
+            "project": {"id": str(project.id), "title": (project.title or "")[:1000], "url": f"{self.origin}/projects/{project.id}"},
+            "revision": body["revision"], "saved": body["revision"] > 0,
+            "claims": [claim(item) for item in claims[offset:offset + limit]], "claims_total": len(claims),
+            "findings": [finding(item) for item in findings[offset:offset + limit]], "findings_total": len(findings),
+            "archived": {"claims": len(document["claims"]) - len(claims), "findings": len(document["findings"]) - len(findings)},
+            "next_offset": offset + limit if max(len(claims), len(findings)) > offset + limit else None,
+            "basis": "The saved shared investigation as the browser shows it. Edits not yet saved in a browser are absent; "
+                     "compare revision before relying on an earlier read. Reading records stay with their author and are not included. "
+                     "Long texts and long lists are cut and flagged; the project page has all of it.",
+        }
+        if offset == 0:
+            case, truncated = clipped(document["case"], {key: 3000 for key in CASE_FIELDS})
+            result["case"] = {**case, "search_date": document["case"].get("search_date"), "truncated_fields": truncated}
+            manuscript = document["manuscript"]
+            reviews, shown = [], 0
+            for review in manuscript.get("peer_reviews", [])[:REVIEWS_MAX]:
+                items = review["items"][:max(0, REQUESTS_MAX - shown)]
+                shown += len(items)
+                reviews.append({"id": review["id"], "reviewer": review["reviewer"], "feedback": review["feedback"][:2000],
+                                "feedback_truncated": len(review["feedback"]) > 2000, "requests_total": len(review["items"]),
+                                "requests_cut": len(items) < len(review["items"]),
+                                "requests": [{"id": item["id"], "request": item["request"][:600], "status": item["status"],
+                                              "location": item["location"][:200], "response": item["response"][:600],
+                                              "truncated": len(item["request"]) > 600 or len(item["response"]) > 600 or len(item["location"]) > 200}
+                                             for item in items]})
+            result["manuscript"] = {
+                "title": manuscript["title"],
+                "sections": [{"id": s["id"], "title": s["title"], "paragraphs": len(s["blocks"]),
+                              "needing_review": sum(validation["blocks"][b["id"]] == "review_needed" for b in s["blocks"])}
+                             for s in manuscript["sections"]],
+                "peer_reviews": reviews, "peer_reviews_total": len(manuscript.get("peer_reviews", [])),
+                "peer_reviews_cut": len(manuscript.get("peer_reviews", [])) > len(reviews),
+                "reviewer_requests": tally(item["status"] for review in manuscript.get("peer_reviews", []) for item in review["items"]),
+            }
+        return result
+
+
+CASE_FIELDS = ("question", "why_it_matters", "landscape", "coverage_limits", "provisional_answer", "unresolved_tension",
+               "reconciliation", "discriminating_experiment", "update_criteria")
+# What one answer shows. Whatever is left out is counted and flagged (`*_total`, `*_cut`, `truncated_fields`):
+# the browser has all of it.
+EVIDENCE_PER_CLAIM = 12
+REVIEWS_MAX = 10
+REQUESTS_MAX = 60
+
+
+def clipped(record, limits):
+    """The named text fields cut to their limits, and the names of those that were cut."""
+    fields = {key: (record.get(key) or "")[:limit] for key, limit in limits.items()}
+    return fields, [key for key, limit in limits.items() if len(record.get(key) or "") > limit]
+
+
+def tally(values):
+    counts = {}
+    for value in values:
+        counts[value] = counts.get(value, 0) + 1
+    return counts
